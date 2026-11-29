@@ -33,6 +33,7 @@ test("reinstalling or switching devices under the same WeChat account restores a
   });
   assert.equal(login1.status, 200);
   const session1 = login1.data;
+  assert.ok(session1.canonicalGuestId);
 
   const answers1 = Array.from({ length: version.questionCount }, (_, i) => (i % 2 === 0 ? "A" : "B"));
   const submit1 = await server.json("/api/submit", {
@@ -59,6 +60,7 @@ test("reinstalling or switching devices under the same WeChat account restores a
   assert.equal(login2.status, 200);
   const session2 = login2.data;
   assert.equal(session2.accountId, session1.accountId);
+  assert.equal(session2.canonicalGuestId, session1.canonicalGuestId);
 
   const unauthSync = await server.json("/api/attempts/sync", { guestId: guest2 });
   assert.equal(unauthSync.status, 200);

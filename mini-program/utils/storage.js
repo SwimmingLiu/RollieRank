@@ -3,6 +3,7 @@ const { storageKey } = require("../config.js");
 
 const KEYS = {
   guest: storageKey("rr:guest"),
+  deviceId: storageKey("rr:device-id"),
   name: storageKey("rr:name"),
   avatar: storageKey("rr:avatar"),
   avatarUrl: storageKey("rr:avatar-url"),
@@ -30,6 +31,16 @@ function uuid() {
   });
 }
 
+function deviceId() {
+  let id = wx.getStorageSync(KEYS.deviceId);
+  if (!id || !/^[\w-]{10,80}$/.test(id)) {
+    const existingGuest = wx.getStorageSync(KEYS.guest);
+    id = existingGuest && /^[\w-]{10,80}$/.test(existingGuest) ? existingGuest : uuid();
+    wx.setStorageSync(KEYS.deviceId, id);
+  }
+  return id;
+}
+
 function guestId() {
   let id = wx.getStorageSync(KEYS.guest);
   if (!id || !/^[\w-]{10,80}$/.test(id)) {
@@ -37,6 +48,24 @@ function guestId() {
     wx.setStorageSync(KEYS.guest, id);
   }
   return id;
+}
+
+function setGuestId(id) {
+  if (typeof id !== "string" || !/^[\w-]{10,80}$/.test(id)) return guestId();
+  // 先锁定本机物理设备标识，再把业务身份切到微信账号唯一 canonicalGuestId，确保同一微信永远只有一份身份数据。
+  deviceId();
+  wx.setStorageSync(KEYS.guest, id);
+  return id;
+}
+
+function resetAccountLocalState() {
+  deviceId();
+  wx.setStorageSync(KEYS.guest, uuid());
+  wx.removeStorageSync(KEYS.history);
+  wx.removeStorageSync(KEYS.position);
+  wx.removeStorageSync(KEYS.name);
+  wx.removeStorageSync(KEYS.avatar);
+  wx.removeStorageSync(KEYS.avatarUrl);
 }
 
 function defaultNickname(id = guestId()) {
@@ -339,7 +368,7 @@ function setReferralMeta(meta) {
 }
 
 module.exports = {
-  uuid, guestId, defaultNickname, isDefaultNickname, name, hasCustomName, setName, avatarId, setAvatarId, avatarUrl, setAvatarUrl, hasWechatProfile,
+  uuid, deviceId, guestId, setGuestId, resetAccountLocalState, defaultNickname, isDefaultNickname, name, hasCustomName, setName, avatarId, setAvatarId, avatarUrl, setAvatarUrl, hasWechatProfile,
   history, saveHistory, replaceHistory, recordOf, upsertAttempt, getAttempt,
   saveDraft, loadDraft, dropDraft, position, setPosition, pendingId, clearPendingId, KEYS,
   draftIndex, setDraftEntry, bestAttempt,

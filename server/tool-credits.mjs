@@ -6,7 +6,13 @@ import { createToolCreditsRecharge } from "./tool-credits-recharge.mjs";
 import { createWechatCoinPayment, createWechatToolPayment } from "./wechat-tool-payment.mjs";
 import { creditError, validAccountRef, validCreditAmount, validId } from "./tool-credits-rules.mjs";
 import { wechatProfilesByGuest } from "./wechat-profile.mjs";
-import { accountIdForGuest, canLinkAccountGuest, linkAccountGuest } from "./account-identity.mjs";
+import {
+  accountIdForGuest,
+  canLinkAccountGuest,
+  canonicalGuestIdForAccount,
+  ensureCanonicalGuestId,
+  linkAccountGuest,
+} from "./account-identity.mjs";
 
 const ROOT = "/api/tool-credits";
 const WECHAT_CODE = /^[\w-]{1,256}$/;
@@ -214,6 +220,7 @@ export function createToolCredits({ readCatalog, mutateCatalog }, {
         referralCode: input.referralCode,
       });
       const loginAccountId = wallet?.accountId || wallet?.account?.id;
+      let canonicalGuestId = "";
       if (validId(loginAccountId)) {
         const knownDevices = await store.linkedDevices(loginAccountId).catch(() => []);
         const candidates = new Set(knownDevices);
@@ -222,15 +229,21 @@ export function createToolCredits({ readCatalog, mutateCatalog }, {
         const toLink = [...candidates].filter((gid) =>
           canLinkAccountGuest(snapshot, loginAccountId, gid, { allowLegacyClaim: true }),
         );
-        if (toLink.length) {
+        const existingEntry = snapshot.features?.accountGuests?.[loginAccountId];
+        canonicalGuestId = canonicalGuestIdForAccount(snapshot, loginAccountId);
+        const needsCanonical = existingEntry?.canonicalGuestId !== canonicalGuestId ||
+          !Array.isArray(existingEntry?.guestIds) ||
+          !existingEntry.guestIds.includes(canonicalGuestId);
+        if (toLink.length || needsCanonical) {
           await mutateCatalog((catalog) => {
             for (const gid of toLink) {
               linkAccountGuest(catalog, loginAccountId, gid, { allowLegacyClaim: true });
             }
+            canonicalGuestId = ensureCanonicalGuestId(catalog, loginAccountId);
           }).catch(() => {});
         }
       }
-      send(200, wallet);
+      send(200, { ...wallet, ...(canonicalGuestId ? { canonicalGuestId } : {}) });
       return true;
     }
     if (method === "POST" && route === "/invite/visit") {
@@ -260,7 +273,9 @@ export function createToolCredits({ readCatalog, mutateCatalog }, {
       const { id } = await requireAccount(request);
       const before = Number(query.get("before") || 0);
       if (!Number.isSafeInteger(before) || before < 0) throw creditError(400, "明细页码无效。");
-      send(200, await store.wallet(id, before));
+      const data = await store.wallet(id, before);
+      const canonicalGuestId = canonicalGuestIdForAccount(readCatalog(), id);
+      send(200, { ...data, ...(canonicalGuestId ? { canonicalGuestId } : {}) });
     } else if (method === "GET" && route === "/quote") {
       const tool = query.get("tool");
       send(200, { tool, cost: await store.quote(tool) });
