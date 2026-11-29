@@ -67,7 +67,7 @@ jobs:
       - name: Print failed journey logs
         if: failure()
         run: |
-          for file in test-results/verification/journeys/wechat.log test-results/verification/journeys/unit-and-service.log test-results/verification/journeys/mobile.log; do
+          for file in test-results/verification/journeys/wechat.log test-results/verification/journeys/unit-and-service.log test-results/verification/journeys/mobile.log test-results/verification/journeys/site-seo.log; do
             if [ -f "$file" ]; then
               echo "=== $file ==="
               tail -n 100 "$file"

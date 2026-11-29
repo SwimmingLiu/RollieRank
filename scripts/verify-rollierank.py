@@ -468,6 +468,7 @@ def run_journeys(output: Path) -> dict:
         run([python, "scripts/verify-ios-features.py", "--wechat-host", "--output", str(journeys / "wechat")], "wechat.log", "wechat-hosted-ui-journey")
         # 独立场景均保存证据，识别失败仍会使全量门禁失败。
         run([python, "scripts/verify-omr.py", "--repeat", "2", "--output", str(output / "omr")], "omr.log", "answer-sheet-recognition")
+        run([python, "scripts/verify-public-site-seo.py", "--output", str(output / "site-seo")], "site-seo.log", "public-site-seo-browser")
         run(["npm", "test"], "unit-and-service.log", "unit-and-service-suite", require_test_summary=True)
     finally:
         # Browser tests own isolated servers; retain their original screenshots even when a test fails in CI.
