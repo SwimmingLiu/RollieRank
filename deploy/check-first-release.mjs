@@ -4,7 +4,7 @@ import { createWalletDatabase } from "../server/tool-credits-postgres.mjs";
 
 const PRODUCTION_CATALOG = "/var/lib/rollierank/catalog.json";
 const KNOWN_FEATURES = new Set(["positions", "discussions", "wechatProfiles", "corrections", "feedback", "users", "points", "adminAuth", "toolCreditInviteSubmissions", "shortLinks"]);
-const SHORT_LINK_FIELDS = new Set(["code", "page", "title", "channel", "createdAt", "expiresAt", "clicks", "lastClickAt", "clickLog"]);
+const SHORT_LINK_FIELDS = new Set(["code", "page", "title", "channel", "createdAt", "expiresAt", "clicks", "lastClickAt", "clickLog", "weappLink"]);
 
 export function firstReleaseWalletCounts(database) {
   return database.transaction(async (client) => {

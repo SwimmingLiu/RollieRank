@@ -325,9 +325,9 @@ function recognizeAtScale(planes, options = {}) {
 export function recognizeSheet(planes, sheet, options = {}) {
   const pageLongEdge = Math.max(planes.width, planes.height);
   const pageShortEdge = Math.min(planes.width, planes.height);
-  // 超高分辨率手机原图直接缩到标定尺度识别（速度快且精度稳）；
-  // 细长屏截图/远拍图（如 1080×2399，短边 ≤ 1350）不强制降采样，避免把答题卡主体缩得过小。
-  if (!options.noScale && pageLongEdge > OVERSIZE_LONG_EDGE && pageShortEdge > 1350) {
+  // 超高分辨率手机原图或极长条图（长边 > 2800）直接缩到标定尺度识别（防内存暴涨且精度稳）；
+  // 普通细长屏截图/远拍图（如 1080×2399，短边 ≤ 1350 且长边 ≤ 2800）不强制降采样，避免把答题卡主体缩得过小。
+  if (!options.noScale && (pageLongEdge > 2800 || (pageLongEdge > OVERSIZE_LONG_EDGE && pageShortEdge > 1350))) {
     let best = null;
     let lastRejected = null;
     for (const target of SCALE_CANDIDATES) {

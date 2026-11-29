@@ -4,6 +4,7 @@ const { storageKey } = require("../config.js");
 const KEYS = {
   guest: storageKey("rr:guest"),
   deviceId: storageKey("rr:device-id"),
+  profileToken: storageKey("rr:profile-token"),
   name: storageKey("rr:name"),
   avatar: storageKey("rr:avatar"),
   avatarUrl: storageKey("rr:avatar-url"),
@@ -61,11 +62,41 @@ function setGuestId(id) {
 function resetAccountLocalState() {
   deviceId();
   wx.setStorageSync(KEYS.guest, uuid());
-  wx.removeStorageSync(KEYS.history);
-  wx.removeStorageSync(KEYS.position);
-  wx.removeStorageSync(KEYS.name);
-  wx.removeStorageSync(KEYS.avatar);
-  wx.removeStorageSync(KEYS.avatarUrl);
+  const fixedKeys = [
+    KEYS.profileToken,
+    KEYS.history,
+    KEYS.position,
+    KEYS.name,
+    KEYS.avatar,
+    KEYS.avatarUrl,
+    KEYS.drafts,
+    KEYS.marksIndex,
+    storageKey("rr:timer"),
+    storageKey("rr:timing:pending"),
+    storageKey("rr:feedback-draft"),
+    storageKey("rr:feedback-seen-reply-at"),
+  ];
+  for (const key of fixedKeys) {
+    try { wx.removeStorageSync(key); } catch { /* ignore */ }
+  }
+  if (typeof wx.getStorageInfoSync === "function") {
+    try {
+      const info = wx.getStorageInfoSync();
+      const dynamicPrefixes = [
+        storageKey("rr:draft:"),
+        storageKey("rr:marks:"),
+        storageKey("rr:timing:entry:"),
+        storageKey("rr:discussion:"),
+      ];
+      for (const key of Array.isArray(info?.keys) ? info.keys : []) {
+        if (dynamicPrefixes.some(prefix => key.startsWith(prefix))) {
+          try { wx.removeStorageSync(key); } catch { /* ignore */ }
+        }
+      }
+    } catch {
+      // Ignore storage enumeration failure on constrained runtimes.
+    }
+  }
 }
 
 function defaultNickname(id = guestId()) {

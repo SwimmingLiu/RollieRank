@@ -104,6 +104,8 @@ Component({
 
     showPicker(associating = false) {
       this.picker = emptyPicker();
+      this.pickerScrollTop = 0;
+      this.planScrollTop = 0;
       this.setData({
         picking: true, associating, source: associating ? this.record.source : "paper",
         heading: associating ? "关联计时套卷" : "做题计时",
@@ -156,6 +158,10 @@ Component({
       this.pickerScrollTop = event.detail.scrollTop || 0;
     },
 
+    onPlanScroll(event) {
+      this.planScrollTop = event.detail.scrollTop || 0;
+    },
+
     search(event) {
       this.picker.query = event.detail.value;
       this.paintPicker();
@@ -205,6 +211,10 @@ Component({
       if (source === this.data.source) return;
       this.record.source = source;
       if (source === "custom" && !this.current()) this.save(timer.createCustomPracticeTimer({ sessionId: storage.uuid() }));
+      else {
+        wx.setStorageSync(timing.TIMER_KEY, this.record);
+        this.triggerEvent("change");
+      }
       if (this.current()) this.showPlan();
       else this.showPicker();
     },
@@ -221,6 +231,8 @@ Component({
       const state = this.current();
       if (!state) return this.showPicker();
       this.suppressTap = false;
+      this.pickerScrollTop = 0;
+      this.planScrollTop = 0;
       this.setData({
         picking: false, associating: false, heading: "做题计时", source: this.record.source,
         invalidInput: false, keyboardHeight: 0, scrollTarget: "",
@@ -316,6 +328,10 @@ Component({
 
     beginReorder(event) {
       this.reorder = { index: Number(event.currentTarget.dataset.index), y: event.touches[0]?.clientY };
+    },
+
+    cancelReorder() {
+      this.reorder = null;
     },
 
     endReorder(event) {
@@ -417,6 +433,7 @@ Component({
       this.suppressTap = false;
       const winHeight = (wx.getWindowInfo && wx.getWindowInfo().windowHeight) || 720;
       const fromHandle = zone === "handle";
+      const activeScrollTop = this.data.picking ? (this.pickerScrollTop || 0) : (this.planScrollTop || 0);
       this.gesture = {
         zone,
         session: zone === "backdrop" ? null : sheetGesture.createSheetSession({
@@ -427,7 +444,7 @@ Component({
           expanded: Boolean(this.data.expanded),
           canExpand: true,
           canDismiss: true,
-          atTop: fromHandle || (this.pickerScrollTop || 0) <= 1,
+          atTop: fromHandle || activeScrollTop <= 1,
           fromHandle,
         }),
         x: point.clientX,
@@ -478,7 +495,7 @@ Component({
       }
       if (this.suppressTap) {
         clearTimeout(this.suppressTapTimer);
-        this.suppressTapTimer = setTimeout(() => { this.suppressTap = false; }, 0);
+        this.suppressTapTimer = setTimeout(() => { this.suppressTap = false; }, 80);
       }
     },
 

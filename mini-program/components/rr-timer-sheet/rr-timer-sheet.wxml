@@ -75,7 +75,7 @@
 
       <block wx:elif="{{plan}}">
         <scroll-view class="timer__plan-scroll {{plan.status === 'ready' && plan.modulesMode ? 'timer__plan-scroll--allocated' : ''}}"
-          scroll-y enhanced bounces="{{false}}" refresher-enabled="{{expanded}}" bindscrolltolower="expandTimerPlan" bindrefresherpulling="collapseTimerPlan"
+          scroll-y enhanced bounces="{{false}}" refresher-enabled="{{expanded}}" bindscroll="onPlanScroll" bindscrolltolower="expandTimerPlan" bindrefresherpulling="collapseTimerPlan"
           show-scrollbar="{{false}}" scroll-into-view="{{scrollTarget}}">
           <view id="timer-content-top" class="timer__plan-content">
             <block wx:if="{{plan.status === 'ready'}}">
@@ -110,9 +110,9 @@
               </view>
               <view wx:if="{{plan.modulesMode}}" class="timer__allocation">
                 <view wx:for="{{plan.modules}}" wx:key="id" class="timer__module-input">
-                  <view class="timer__module-grip" data-index="{{index}}" aria-label="拖动调整{{item.name}}顺序"
-                    bindtouchstart="beginReorder" catchtouchmove="blockScroll" bindtouchend="endReorder">
-                    <image src="{{uiBase}}/grip.svg" mode="aspectFit" />
+                  <view class="timer__module-grip" data-index="{{index}}" data-sheet-no-drag="1" aria-label="拖动调整{{item.name}}顺序"
+                    catchtouchstart="beginReorder" catchtouchmove="blockScroll" catchtouchend="endReorder" catchtouchcancel="cancelReorder">
+                    <image data-sheet-no-drag="1" src="{{uiBase}}/grip.svg" mode="aspectFit" />
                   </view>
                   <text>{{item.name}}</text>
                   <input type="number" id="timer-module-{{index}}" value="{{item.minutes}}" data-module="{{item.id}}" maxlength="3" aria-label="{{item.name}}计划分钟"

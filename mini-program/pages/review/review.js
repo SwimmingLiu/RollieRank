@@ -61,6 +61,9 @@ Page({
   },
 
   async load() {
+    if (this.loadingAttempts) return;
+    this.loadingAttempts = true;
+    this.setData({ loading: true, error: "" });
     try {
       await cloudSync.ensureSession();
       const [attempt] = await api.sync([this.attemptId]);
@@ -91,6 +94,8 @@ Page({
       this.loadRates(attempt);
     } catch (error) {
       this.setData({ loading: false, error: error.message });
+    } finally {
+      this.loadingAttempts = false;
     }
   },
 
@@ -167,6 +172,8 @@ Page({
 
   openFeedback() {
     if (!this.data.canFeedback || this.data.submittingFeedback) return;
+    this.sheetDrag?.reset();
+    this._sheetScrollTop = 0;
     const marked = this.all.filter(row => row.marked && (!this.data.activeType || row.type === this.data.activeType));
     this.feedbackId = storage.uuid();
     this.setData({
@@ -274,6 +281,8 @@ Page({
   },
 
   async openHistory(feedback) {
+    this.sheetDrag?.reset();
+    this._sheetScrollTop = 0;
     this.setData({
       historyOpen: true,
       historyLoading: true,

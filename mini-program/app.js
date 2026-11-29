@@ -18,7 +18,9 @@ App({
     storage.guestId();
     shareUtil.captureReferral(options);
     shareUtil.syncReferral();
-    cloudSync.syncAll().catch(() => {});
+    cloudSync.syncAll().then(() => {
+      shareUtil.syncReferral();
+    }).catch(() => {});
     // Load the same typefaces as the approved app without increasing the main package.
     if (!wx.loadFontFace) {
       this.globalData.fontsReady = Promise.resolve();

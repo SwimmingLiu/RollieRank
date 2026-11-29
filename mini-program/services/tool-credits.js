@@ -47,6 +47,14 @@ function authHeader(required = true) {
   return { Authorization: `Bearer ${token}` };
 }
 
+function clearCloudSyncCache() {
+  try {
+    require("./cloud-sync.js").resetCache();
+  } catch {
+    // Avoid failing if called before cloud-sync finishes loading.
+  }
+}
+
 async function authedRequest(path, payload, timeout = 15000, required = true, expectedToken) {
   const headers = authHeader(required);
   if (expectedToken !== undefined && headers.Authorization !== `Bearer ${expectedToken}`) {
@@ -58,6 +66,7 @@ async function authedRequest(path, payload, timeout = 15000, required = true, ex
     // A failed wx.login exchange for payment does not expire the wallet's Bearer session.
     if (error?.statusCode === 401 && error.errorId === "login" && headers.Authorization === `Bearer ${storage.toolCreditToken()}`) {
       storage.clearToolCreditSession();
+      clearCloudSyncCache();
     }
     throw error;
   }
@@ -354,6 +363,7 @@ async function logout() {
   } finally {
     storage.clearToolCreditSession();
     storage.resetAccountLocalState();
+    clearCloudSyncCache();
   }
   return { ok: true };
 }

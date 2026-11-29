@@ -1,4 +1,5 @@
 const api = require("../../services/api.js");
+const cloudSync = require("../../services/cloud-sync.js");
 const storage = require("../../utils/storage.js");
 const format = require("../../utils/format.js");
 const { storageKey } = require("../../config.js");
@@ -25,7 +26,16 @@ async function imageToDataUri(tempFilePath) {
   canvas.width = Math.max(1, Math.round(image.width * scale));
   canvas.height = Math.max(1, Math.round(image.height * scale));
   canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-  return { path: tempFilePath, dataUri: canvas.toDataURL("image/png") };
+  let dataUri = "";
+  try {
+    dataUri = canvas.toDataURL("image/jpeg", 0.8);
+  } catch {
+    dataUri = "";
+  }
+  if (!dataUri || !dataUri.startsWith("data:image/")) {
+    dataUri = canvas.toDataURL("image/png");
+  }
+  return { path: tempFilePath, dataUri };
 }
 
 function clientMeta() {
@@ -191,6 +201,7 @@ Page({
     }
     this.setData({ submitting: true, formError: "" });
     try {
+      await cloudSync.ensureSession();
       await api.request("feedback", {
         feedbackId: storage.uuid(),
         guestId: storage.guestId(),
@@ -234,6 +245,7 @@ Page({
   async loadMine() {
     this.setData({ loadingMine: true, mineError: "" });
     try {
+      await cloudSync.ensureSession();
       const res = await api.request("feedback/mine?guestId=" + encodeURIComponent(storage.guestId()));
       const mine = (res.items || []).map(item => ({
         ...item,

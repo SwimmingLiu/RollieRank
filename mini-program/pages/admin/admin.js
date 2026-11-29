@@ -135,6 +135,8 @@ Page({
   },
 
   openCredential() {
+    this.sheetDrag?.reset();
+    this._sheetScrollTop = 0;
     this.setData({ credentialOpen: true, error: "" });
   },
 
@@ -243,7 +245,11 @@ Page({
 
   openDetail(event) {
     const feedback = this.data.feedbacks.find(item => item.id === event.currentTarget.dataset.id);
-    if (feedback) this.setData({ detail: feedback });
+    if (feedback) {
+      this.sheetDrag?.reset();
+      this._sheetScrollTop = 0;
+      this.setData({ detail: feedback });
+    }
   },
 
   closeDetail() {
@@ -255,6 +261,8 @@ Page({
   openReview(event) {
     const feedback = this.data.feedbacks.find(item => item.id === event.currentTarget.dataset.id);
     if (!feedback || !feedback.pendingItems.length) return;
+    this.sheetDrag?.reset();
+    this._sheetScrollTop = 0;
     this.setData({
       detail: null,
       confirming: false,
@@ -431,7 +439,9 @@ Page({
         id: `user-${fields.year}-${storage.uuid()}`,
         sourceType: fields.sourcePage.trim() && fields.downloadUrl.trim() ? "published" : "user-file",
       };
+      const authPayload = this.reviewToken ? { reviewToken: this.reviewToken } : {};
       const started = await api.request("positions/import/start", {
+        ...authPayload,
         guestId: storage.guestId(), fileName: file.name, size: file.size, metadata: isJson ? null : metadata,
       });
       uploadId = started.uploadId;
@@ -442,18 +452,19 @@ Page({
       let index = 0;
       for (let offset = 0; offset < data.length; offset += charsPerChunk) {
         await api.request("positions/import/chunk", {
+          ...authPayload,
           guestId: storage.guestId(), uploadId, index, chunk: data.slice(offset, offset + charsPerChunk),
         }, 30000);
         index += 1;
       }
-      const result = await api.request("positions/import/finish", { guestId: storage.guestId(), uploadId }, 75000);
+      const result = await api.request("positions/import/finish", { ...authPayload, guestId: storage.guestId(), uploadId }, 75000);
       uploadId = "";
       this.setData({ importing: false, importFile: null, importError: "" });
       wx.showToast({ title: `已导入 ${result.imported} 个岗位`, icon: "success" });
       await this.loadCatalog();
     } catch (error) {
       if (uploadId) {
-        api.request("positions/import/cancel", { guestId: storage.guestId(), uploadId }).catch(() => {});
+        api.request("positions/import/cancel", { ...(this.reviewToken ? { reviewToken: this.reviewToken } : {}), guestId: storage.guestId(), uploadId }).catch(() => {});
       }
       this.setData({ importing: false, importError: error.message });
     }

@@ -4,6 +4,7 @@ import { DISCUSSION_LIMITS, normalizeDiscussionLink } from "../src/features/disc
 import { createWechatModeration, labelName, matchKeywords, normalizeKeywords } from "./wechat-moderation.mjs";
 import { avatarUrlForProfile, defaultNickname, isDefaultNickname, wechatProfilesByGuest } from "./wechat-profile.mjs";
 import {
+  accountIdForGuest,
   assertGuestNotOwnedByOther,
   findReceiptForIdentity,
   linkAccountGuest,
@@ -379,12 +380,24 @@ export function createDiscussionsService(
   { oss } = {},
 ) {
   const imageStorage = oss ?? createQiniuStorage();
+  const pendingMediaChecks = new Map();
+  const PENDING_MEDIA_CHECK_TTL_MS = 5 * 60 * 1000;
+  const MAX_PENDING_MEDIA_CHECKS = 500;
+  function prunePendingMediaChecks() {
+    const now = Date.now();
+    for (const [traceId, entry] of pendingMediaChecks) {
+      if (entry.expiresAt <= now) pendingMediaChecks.delete(traceId);
+    }
+    while (pendingMediaChecks.size > MAX_PENDING_MEDIA_CHECKS) {
+      pendingMediaChecks.delete(pendingMediaChecks.keys().next().value);
+    }
+  }
   async function purgeOssKeys(keys) {
     if (!keys.length || typeof imageStorage.deleteObject !== "function") return;
     await Promise.allSettled(keys.map((key) => imageStorage.deleteObject(key)));
   }
 
-  async function applyMediaCheckResult(payload) {
+  async function applyMediaCheckResult(payload, { bufferUnmatched = true } = {}) {
     if (!payload?.traceId) return false;
     const suggest = ["pass", "review", "risky"].includes(payload.suggest) ? payload.suggest : "review";
     const label = payload.label && payload.label !== 100 ? labelName(payload.label) : "";
@@ -441,6 +454,10 @@ export function createDiscussionsService(
       }
     });
     if (keysToDelete.length) await purgeOssKeys(keysToDelete);
+    if (!matched && bufferUnmatched) {
+      prunePendingMediaChecks();
+      pendingMediaChecks.set(payload.traceId, { payload, expiresAt: Date.now() + PENDING_MEDIA_CHECK_TTL_MS });
+    }
     return matched;
   }
 
@@ -685,10 +702,12 @@ export function createDiscussionsService(
     if (authAccountId) assertGuestNotOwnedByOther(initial, authAccountId, input.guestId);
     findReceipt(initial, input, authAccountId);
     if (pathname === "/api/discussions") {
-      const actorGuests = linkedGuestIds(initial, { accountId: authAccountId, guestId: input.guestId });
+      const targetAccountId = authAccountId || accountIdForGuest(initial, input.guestId);
+      const actorGuests = linkedGuestIds(initial, { accountId: targetAccountId, guestId: input.guestId });
       for (const gid of actorGuests) {
         if (initial.features?.users?.[gid]?.muted) {
-          const muteReason = initial.features.users[gid].muteReason;
+          const canShowReason = Boolean(authAccountId || gid === input.guestId);
+          const muteReason = canShowReason ? initial.features.users[gid].muteReason : "";
           fail(muteReason ? `账号已被禁言：${muteReason}` : "您的账号暂不可发表评论，请联系管理员。", 403);
         }
       }
@@ -938,54 +957,64 @@ export function createDiscussionsService(
     }));
 
     let createdId = "";
-    const result = await mutateCatalog(store => {
-      if (authAccountId) {
-        assertGuestNotOwnedByOther(store, authAccountId, input.guestId);
-        linkAccountGuest(store, authAccountId, input.guestId);
-      }
-      const receipt = findReceipt(store, input, authAccountId);
-      const allPaper = paperComments(store, input.paperId);
-      const viewerGuests = linkedGuestIds(store, { accountId: authAccountId, guestId: input.guestId });
-      const profilesByGuest = wechatProfilesByGuest(store);
-      const existing = store.features?.discussions?.comments?.find(comment => comment.guestId === input.guestId && comment.clientId === input.clientId);
-      if (existing) {
-        if (existing.paperId !== input.paperId || existing.bodyHash !== bodyHash && existing.bodyHash !== legacyHash) fail("这条评论已提交，请刷新讨论后再发表新内容。", 409);
-        const visible = allPaper.filter((comment) => isVisibleToViewer(comment, input.guestId, viewerGuests, authAccountId));
-        return { comment: publicComment(existing, input.guestId, visible, profilesByGuest, viewerGuests), replayed: true, total: visible.length,
-          ...(parentOf(existing) && visible.some((item) => item.id === rootOf(existing))
-            ? { rootComment: publicComment(targetComment(visible, rootOf(existing)), input.guestId, visible, profilesByGuest, viewerGuests) }
-            : {}) };
-      }
-      const visibleBefore = allPaper.filter((comment) => isVisibleToViewer(comment, input.guestId, viewerGuests, authAccountId));
-      const parent = parentId ? targetComment(visibleBefore, parentId) : null;
-      const section = writableDiscussions(store);
-      const id = randomUUID();
-      createdId = id;
-      const authorProfile = profilesByGuest.get(input.guestId);
-      const profileName = typeof authorProfile?.name === "string" ? authorProfile.name.trim() : "";
-      const authorName = !isDefaultNickname(profileName)
-        ? profileName
-        : !isDefaultNickname(body.nickname)
-          ? body.nickname
-          : defaultNickname(input.guestId);
-      const authorAvatarUrl = avatarUrlForProfile(authorProfile);
-      const comment = {
-        id, paperId: input.paperId, versionId: receipt.versionId,
-        versionLabel: receipt.versionLabel ?? "", guestId: input.guestId, ...(authAccountId ? { accountId: authAccountId } : {}), clientId: input.clientId, bodyHash,
-        parentId, rootId: parent ? rootOf(parent) : id, replyTo: parent ? { id: parent.id, name: resolveAuthor(parent, profilesByGuest).name } : null,
-        author: {
-          name: authorName,
-          avatarSeed: createHash("sha256").update(input.guestId).digest("hex").slice(0, 16),
-          ...(authorAvatarUrl ? { avatarUrl: authorAvatarUrl } : {}),
-        },
-        text: body.text, links: body.links, images: storedImages, audio: body.audio, createdAt: Date.now(),
-        ...(moderationRecord ? { moderation: moderationRecord } : {}),
-      };
-      section.comments.unshift(comment);
-      const visibleAfter = paperComments(store, input.paperId).filter((item) => isVisibleToViewer(item, input.guestId, viewerGuests, authAccountId));
-      return { comment: publicComment(comment, input.guestId, visibleAfter, profilesByGuest, viewerGuests), replayed: false, total: visibleAfter.length,
-        ...(parent ? { rootComment: publicComment(targetComment(visibleAfter, rootOf(parent)), input.guestId, visibleAfter, profilesByGuest, viewerGuests) } : {}) };
-    });
+    const uploadedKeys = storedImages.map((img) => img.key).filter(Boolean);
+    let result;
+    try {
+      result = await mutateCatalog(store => {
+        if (authAccountId) {
+          assertGuestNotOwnedByOther(store, authAccountId, input.guestId);
+          linkAccountGuest(store, authAccountId, input.guestId);
+        }
+        const receipt = findReceipt(store, input, authAccountId);
+        const allPaper = paperComments(store, input.paperId);
+        const viewerGuests = linkedGuestIds(store, { accountId: authAccountId, guestId: input.guestId });
+        const profilesByGuest = wechatProfilesByGuest(store);
+        const existing = store.features?.discussions?.comments?.find(comment => comment.guestId === input.guestId && comment.clientId === input.clientId);
+        if (existing) {
+          if (existing.paperId !== input.paperId || existing.bodyHash !== bodyHash && existing.bodyHash !== legacyHash) fail("这条评论已提交，请刷新讨论后再发表新内容。", 409);
+          const visible = allPaper.filter((comment) => isVisibleToViewer(comment, input.guestId, viewerGuests, authAccountId));
+          return { comment: publicComment(existing, input.guestId, visible, profilesByGuest, viewerGuests), replayed: true, total: visible.length,
+            ...(parentOf(existing) && visible.some((item) => item.id === rootOf(existing))
+              ? { rootComment: publicComment(targetComment(visible, rootOf(existing)), input.guestId, visible, profilesByGuest, viewerGuests) }
+              : {}) };
+        }
+        const visibleBefore = allPaper.filter((comment) => isVisibleToViewer(comment, input.guestId, viewerGuests, authAccountId));
+        const parent = parentId ? targetComment(visibleBefore, parentId) : null;
+        const section = writableDiscussions(store);
+        const id = randomUUID();
+        createdId = id;
+        const authorProfile = profilesByGuest.get(input.guestId);
+        const profileName = typeof authorProfile?.name === "string" ? authorProfile.name.trim() : "";
+        const authorName = !isDefaultNickname(profileName)
+          ? profileName
+          : !isDefaultNickname(body.nickname)
+            ? body.nickname
+            : defaultNickname(input.guestId);
+        const authorAvatarUrl = avatarUrlForProfile(authorProfile);
+        const comment = {
+          id, paperId: input.paperId, versionId: receipt.versionId,
+          versionLabel: receipt.versionLabel ?? "", guestId: input.guestId, ...(authAccountId ? { accountId: authAccountId } : {}), clientId: input.clientId, bodyHash,
+          parentId, rootId: parent ? rootOf(parent) : id, replyTo: parent ? { id: parent.id, name: resolveAuthor(parent, profilesByGuest).name } : null,
+          author: {
+            name: authorName,
+            avatarSeed: createHash("sha256").update(input.guestId).digest("hex").slice(0, 16),
+            ...(authorAvatarUrl ? { avatarUrl: authorAvatarUrl } : {}),
+          },
+          text: body.text, links: body.links, images: storedImages, audio: body.audio, createdAt: Date.now(),
+          ...(moderationRecord ? { moderation: moderationRecord } : {}),
+        };
+        section.comments.unshift(comment);
+        const visibleAfter = paperComments(store, input.paperId).filter((item) => isVisibleToViewer(item, input.guestId, viewerGuests, authAccountId));
+        return { comment: publicComment(comment, input.guestId, visibleAfter, profilesByGuest, viewerGuests), replayed: false, total: visibleAfter.length,
+          ...(parent ? { rootComment: publicComment(targetComment(visibleAfter, rootOf(parent)), input.guestId, visibleAfter, profilesByGuest, viewerGuests) } : {}) };
+      });
+    } catch (error) {
+      if (uploadedKeys.length) await purgeOssKeys(uploadedKeys);
+      throw error;
+    }
+    if (result.replayed && uploadedKeys.length) {
+      await purgeOssKeys(uploadedKeys);
+    }
 
     // 第 3 层：提交微信图片/语音异步安全检测（含图片内文字 OCR 检测）。
     if (!result.replayed && shouldCheckMedia && createdId) {
@@ -1008,6 +1037,7 @@ export function createDiscussionsService(
           });
           return { ...job, check };
         }));
+        const recordedTraceIds = [];
         await mutateCatalog((store) => {
           const comment = (store.features?.discussions?.comments ?? []).find((item) => item.id === createdId);
           if (!comment || !comment.moderation) return;
@@ -1015,6 +1045,7 @@ export function createDiscussionsService(
           let failed = false;
           for (const item of settled) {
             if (item.check?.traceId) {
+              recordedTraceIds.push(item.check.traceId);
               traces.push({
                 traceId: item.check.traceId,
                 kind: item.kind,
@@ -1028,11 +1059,18 @@ export function createDiscussionsService(
             }
           }
           comment.moderation.traces = traces;
-          if (failed) {
+          if (failed && comment.moderation.source !== "manual") {
             comment.moderation.status = "flagged";
             comment.moderation.reason = "微信媒体检测提交失败，转人工复核";
           }
         });
+        prunePendingMediaChecks();
+        for (const traceId of recordedTraceIds) {
+          const buffered = pendingMediaChecks.get(traceId);
+          if (!buffered) continue;
+          pendingMediaChecks.delete(traceId);
+          await applyMediaCheckResult(buffered.payload, { bufferUnmatched: false });
+        }
       }
     }
 

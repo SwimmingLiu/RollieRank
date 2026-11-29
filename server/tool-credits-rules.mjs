@@ -48,7 +48,7 @@ export function validCreditAmount(value, { min = -10000, max = 10000, allowZero 
 }
 
 export const validId = (id) => typeof id === "string" && /^[\w-]{10,80}$/.test(id);
-export const validUid = (value) => typeof value === "string" && /^[1-9]\d{4,9}$/.test(value);
+export const validUid = (value) => typeof value === "string" && /^[1-9]\d{4,9}$/.test(value) && Number(value) <= 2147483647;
 export const validAccountRef = (value) => validId(value) || validUid(value);
 
 // Business limits follow the mini-program's mainland usage day.

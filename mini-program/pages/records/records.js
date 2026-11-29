@@ -51,7 +51,6 @@ Page({
     const cachedUid = credits.uid();
     if (cachedUid && cachedUid !== this.data.creditUid) this.setData({ creditUid: cachedUid });
     this.refresh();
-    this.refreshFeedbackBadge();
     this.restoreCloud(!this.synced);
   },
 
@@ -73,6 +72,7 @@ Page({
     await Promise.all([
       forceSync ? this.sync(false) : Promise.resolve(),
       this.refreshProfile(),
+      this.refreshFeedbackBadge(),
       cloudSync.syncPosition().then(result => {
         if (!result || !result.ok) return;
         const nextPos = result.position ? { id: result.position.id, label: result.position.label || result.position.title } : null;
@@ -193,8 +193,10 @@ Page({
         creditHeld: wallet.held,
       });
       if (!skipProfile) this.refreshProfile();
-    } catch {
-      this.setData({ creditSignedIn: false });
+    } catch (error) {
+      if (!credits.hasSession() || error?.statusCode === 401) {
+        this.setData({ creditSignedIn: false });
+      }
     }
   },
 

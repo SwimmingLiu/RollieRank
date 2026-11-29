@@ -195,25 +195,33 @@ Page({
   },
 
   async load(more = false) {
-    if (this.data.loadingMore) return;
-    this.setData({ loadingMore: true });
+    if (more && (this.data.loadingMore || this.refreshingList)) return;
+    const seq = (this.loadSeq || 0) + 1;
+    this.loadSeq = seq;
+    if (more) this.setData({ loadingMore: true });
+    else this.refreshingList = true;
     try {
       if (!more) await cloudSync.ensureSession();
+      if (seq !== this.loadSeq) return;
       const cursor = more ? "&before=" + encodeURIComponent(this.data.nextCursor) : "";
       const result = await api.request("discussions?" + this.query() + cursor);
+      if (seq !== this.loadSeq) return;
       this.attemptId ||= result.attemptId || "";
       const comments = result.comments.map(comment => this.decorate(comment));
       this.setData({
         loading: false,
+        error: "",
         comments: more ? [...this.data.comments, ...comments.filter(comment => !this.data.comments.some(existing => existing.id === comment.id))] : comments,
         nextCursor: result.nextCursor || "",
         total: result.total || 0,
       });
     } catch (error) {
+      if (seq !== this.loadSeq) return;
       if (more) wx.showToast({ title: error.message, icon: "none" });
       else this.setData({ loading: false, error: error.message });
     } finally {
-      this.setData({ loadingMore: false });
+      if (more) this.setData({ loadingMore: false });
+      else if (seq === this.loadSeq) this.refreshingList = false;
     }
   },
 

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFile, writeFile, mkdtemp, rm, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,22 @@ const run = promisify(execFile);
 const guestPattern = /^[\w-]{10,80}$/;
 const fileLimit = 20 * 1024 * 1024;
 const chunkLimit = 192 * 1024;
+const MAX_USER_IMPORT_CATALOGS = 30;
+const authorizePositionImport = (request, input, localCliBypass = false) => {
+  if (localCliBypass) return;
+  const expected = process.env.ROLLIERANK_REVIEW_TOKEN?.trim();
+  if (!expected) {
+    if (process.env.NODE_ENV === "production") fail("未配置维护者凭证，禁止导入岗位目录。", 503);
+    return;
+  }
+  const header = request?.headers?.authorization ?? "";
+  const bearer = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const bodyToken = typeof input?.reviewToken === "string" ? input.reviewToken.trim() : "";
+  const provided = bearer || bodyToken;
+  const ha = createHash("sha256").update(provided).digest();
+  const hb = createHash("sha256").update(expected).digest();
+  if (!provided || !timingSafeEqual(ha, hb)) fail("导入岗位目录需要维护者凭证。", 401);
+};
 const fail = (message, statusCode = 400) => {
   throw Object.assign(new Error(message), { statusCode });
 };
@@ -302,7 +318,7 @@ export function positionHierarchy(datasets, query) {
     autoAdvance: nodes.length === 1 && options.length === 1 && (level === "source" || options[0].automatic === true) };
 }
 
-export async function createPositionsService({ readCatalog, mutateCatalog, dataDirectory, datasets, billing,
+export async function createPositionsService({ readCatalog, mutateCatalog, dataDirectory, datasets, billing, localCliBypass = false,
   pythonExecutable = process.env.POSITIONS_PYTHON || "python3" }) {
   const bundled = (datasets ?? [JSON.parse(await readFile(new URL("../data/positions/guokao-2027.json", import.meta.url), "utf8"))])
     .map(validatePositionsDataset);
@@ -371,6 +387,8 @@ export async function createPositionsService({ readCatalog, mutateCatalog, dataD
       selectionMissing: requestedScope === "selected" && !selected };
   };
   const publish = async (dataset) => mutateCatalog((store) => {
+    const existingCatalogs = Object.keys(namespace(store).catalogs ?? {});
+    if (existingCatalogs.length >= MAX_USER_IMPORT_CATALOGS) fail(`用户导入岗位目录数量已达上限（${MAX_USER_IMPORT_CATALOGS} 个）。`, 409);
     if (directories(store).some((d) => d.source.id === dataset.source.id)) fail("此来源 ID 已存在，请使用新的目录 ID。", 409);
     const ids = new Set(allPositions(store).map((p) => p.id));
     const duplicate = dataset.positions.find((p) => ids.has(p.id));
@@ -562,8 +580,10 @@ export async function createPositionsService({ readCatalog, mutateCatalog, dataD
         rows: rows.slice((current - 1) * pageSize, current * pageSize), self: rows.find((row) => row.isMe) ?? null,
         page: current, pageSize, pages, asOf: Date.now() });
     } else if (path === "import") {
+      authorizePositionImport(request, input, localCliBypass);
       send(200, await publish(validatePositionsDataset(input.dataset)));
     } else if (path === "import/start") {
+      authorizePositionImport(request, input, localCliBypass);
       const id = guest(input.guestId);
       for (const [key, value] of uploads) if (Date.now() - value.createdAt > 15 * 60 * 1000) uploads.delete(key);
       if (uploads.size >= 3) fail("已有导入任务，请稍后重试。", 429);
@@ -576,6 +596,7 @@ export async function createPositionsService({ readCatalog, mutateCatalog, dataD
       uploads.set(uploadId, { guestId: id, fileName, extension, size, metadata, createdAt: Date.now(), chunks: [], bytes: 0, finishing: false });
       send(200, { uploadId, chunkSize: chunkLimit });
     } else if (path === "import/chunk") {
+      authorizePositionImport(request, input, localCliBypass);
       const upload = getUpload(input);
       if (upload.finishing) fail("此文件正在解析。", 409);
       integer(input.index, "分块序号", 0, Math.ceil(fileLimit / chunkLimit));
@@ -591,11 +612,13 @@ export async function createPositionsService({ readCatalog, mutateCatalog, dataD
       }
       send(200, { nextIndex: upload.chunks.length, bytes: upload.bytes });
     } else if (path === "import/cancel") {
+      authorizePositionImport(request, input, localCliBypass);
       const upload = getUpload(input);
       if (upload.finishing) fail("文件正在解析，请等待结果。", 409);
       uploads.delete(input.uploadId);
       send(200, { cancelled: true });
     } else if (path === "import/finish") {
+      authorizePositionImport(request, input, localCliBypass);
       const upload = getUpload(input);
       if (upload.finishing || upload.bytes !== upload.size) fail("文件尚未上传完整或正在解析。", 409);
       upload.finishing = true;
