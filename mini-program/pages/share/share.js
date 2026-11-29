@@ -129,6 +129,9 @@ Page({
     this.radarCache = {};
     this.donutCache = {};
     this.ringsCache = {};
+    this.radarPromises = {};
+    this.donutPromises = {};
+    this.ringsPromises = {};
     const initialStyle = savedStyle();
     const theme = getStyle(initialStyle);
     const cachedRef = shareUtil.cachedReferralState();
@@ -175,6 +178,7 @@ Page({
   },
 
   retry() {
+    this.imagePromise = null;
     this.setData({ loading: true, error: "" });
     this.load();
   },
@@ -186,6 +190,7 @@ Page({
   async load() {
     try {
       await cloudSync.ensureSession();
+      this.refreshReferral();
       const [attempt] = await api.sync([this.attemptId]);
       if (!attempt) throw new Error("这份成绩不在当前身份下。");
       storage.upsertAttempt(attempt);
@@ -254,6 +259,9 @@ Page({
     this.radarCache = {};
     this.donutCache = {};
     this.ringsCache = {};
+    this.radarPromises = {};
+    this.donutPromises = {};
+    this.ringsPromises = {};
     const bestBand = this.bands.find(b => b.isBest) || null;
 
     this.setData({
@@ -354,27 +362,35 @@ Page({
       }
       return;
     }
-    try {
-      const canvas = await this.getCanvas("#radarCanvas");
-      if (!canvas) return;
-      const width = 406;
-      const height = 306;
-      const dpr = wx.getWindowInfo?.().pixelRatio || 2;
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
-      const ctx = canvas.getContext("2d");
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.scale(dpr, dpr);
-      drawRichRadar(ctx, this.bands, 0, 0, width, height, styleKey);
-      const path = await canvasToTemp(canvas);
-      this.radarCache[styleKey] = path;
-      if (this.data.style === styleKey) {
-        await new Promise(resolve => this.setData({ radarSrc: path }, resolve));
+    this.radarPromises ||= {};
+    if (this.radarPromises[styleKey]) return this.radarPromises[styleKey];
+    const run = (async () => {
+      try {
+        const canvas = await this.getCanvas("#radarCanvas");
+        if (!canvas) return;
+        const width = 406;
+        const height = 306;
+        const dpr = wx.getWindowInfo?.().pixelRatio || 2;
+        canvas.width = width * dpr;
+        canvas.height = height * dpr;
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.scale(dpr, dpr);
+        drawRichRadar(ctx, this.bands, 0, 0, width, height, styleKey);
+        const path = await canvasToTemp(canvas);
+        this.radarCache[styleKey] = path;
+        if (this.data.style === styleKey && !this.unloaded) {
+          await new Promise(resolve => this.setData({ radarSrc: path }, resolve));
+        }
+      } catch {
+        // Allow retry on next switch.
+      } finally {
+        delete this.radarPromises[styleKey];
       }
-    } catch {
-      // Allow retry on next switch.
-    }
+    })();
+    this.radarPromises[styleKey] = run;
+    return run;
   },
 
   async prepareDonut(styleKey) {
@@ -384,26 +400,34 @@ Page({
       }
       return;
     }
-    try {
-      const canvas = await this.getCanvas("#donutCanvas");
-      if (!canvas) return;
-      const size = 124;
-      const dpr = wx.getWindowInfo?.().pixelRatio || 2;
-      canvas.width = size * dpr;
-      canvas.height = size * dpr;
-      const ctx = canvas.getContext("2d");
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.scale(dpr, dpr);
-      drawDonut(ctx, size, this.summary, styleKey);
-      const path = await canvasToTemp(canvas);
-      this.donutCache[styleKey] = path;
-      if (this.data.style === styleKey) {
-        await new Promise(resolve => this.setData({ donutSrc: path }, resolve));
+    this.donutPromises ||= {};
+    if (this.donutPromises[styleKey]) return this.donutPromises[styleKey];
+    const run = (async () => {
+      try {
+        const canvas = await this.getCanvas("#donutCanvas");
+        if (!canvas) return;
+        const size = 124;
+        const dpr = wx.getWindowInfo?.().pixelRatio || 2;
+        canvas.width = size * dpr;
+        canvas.height = size * dpr;
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.scale(dpr, dpr);
+        drawDonut(ctx, size, this.summary, styleKey);
+        const path = await canvasToTemp(canvas);
+        this.donutCache[styleKey] = path;
+        if (this.data.style === styleKey && !this.unloaded) {
+          await new Promise(resolve => this.setData({ donutSrc: path }, resolve));
+        }
+      } catch {
+        // Allow retry on next switch.
+      } finally {
+        delete this.donutPromises[styleKey];
       }
-    } catch {
-      // Allow retry on next switch.
-    }
+    })();
+    this.donutPromises[styleKey] = run;
+    return run;
   },
 
   async prepareRings(styleKey) {
@@ -416,31 +440,39 @@ Page({
       }
       return;
     }
-    try {
-      const canvas = await this.getCanvas("#ringCanvas");
-      if (!canvas) return;
-      const size = 82;
-      const dpr = wx.getWindowInfo?.().pixelRatio || 2;
-      canvas.width = size * dpr;
-      canvas.height = size * dpr;
-      const ctx = canvas.getContext("2d");
-      const srcs = [];
-      for (const band of this.bands) {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.scale(dpr, dpr);
-        drawMiniRing(ctx, size, band.pctInt, band.isBest, band.isLow, styleKey);
-        srcs.push(await canvasToTemp(canvas));
+    this.ringsPromises ||= {};
+    if (this.ringsPromises[styleKey]) return this.ringsPromises[styleKey];
+    const run = (async () => {
+      try {
+        const canvas = await this.getCanvas("#ringCanvas");
+        if (!canvas) return;
+        const size = 82;
+        const dpr = wx.getWindowInfo?.().pixelRatio || 2;
+        canvas.width = size * dpr;
+        canvas.height = size * dpr;
+        const ctx = canvas.getContext("2d");
+        const srcs = [];
+        for (const band of this.bands) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.scale(dpr, dpr);
+          drawMiniRing(ctx, size, band.pctInt, band.isBest, band.isLow, styleKey);
+          srcs.push(await canvasToTemp(canvas));
+        }
+        this.ringsCache[styleKey] = srcs;
+        if (this.data.style === styleKey && !this.unloaded) {
+          await new Promise(resolve => this.setData({
+            sections: this.bands.map((band, idx) => ({ ...band, ringSrc: srcs[idx] || "" })),
+          }, resolve));
+        }
+      } catch {
+        // Allow retry on next switch.
+      } finally {
+        delete this.ringsPromises[styleKey];
       }
-      this.ringsCache[styleKey] = srcs;
-      if (this.data.style === styleKey) {
-        await new Promise(resolve => this.setData({
-          sections: this.bands.map((band, idx) => ({ ...band, ringSrc: srcs[idx] || "" })),
-        }, resolve));
-      }
-    } catch {
-      // Allow retry on next switch.
-    }
+    })();
+    this.ringsPromises[styleKey] = run;
+    return run;
   },
 
   async paint() {

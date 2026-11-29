@@ -1,8 +1,8 @@
-const { API_BASE, IS_TEST_ENVIRONMENT, storageKey } = require("../config.js");
+const { API_BASE, IS_TEST_ENVIRONMENT } = require("../config.js");
 const { request } = require("./api.js");
 const storage = require("../utils/storage.js");
 
-const TOKEN = storageKey("rr:profile-token");
+const TOKEN = storage.KEYS.profileToken;
 const credential = /^[a-f0-9]{48}$/;
 let pendingSession;
 
@@ -114,8 +114,11 @@ async function read() {
     ...(hasLocalToken ? { token: saved } : {}),
   };
   const { profile } = await request("miniprogram-profile/profile", payload, 15000, headers);
-  if (profile?.name) storage.setName(profile.name);
   if (profile) {
+    if (profile.name) storage.setName(profile.name);
+    else if (headers) {
+      try { wx.removeStorageSync(storage.KEYS.name); } catch { /* ignore */ }
+    }
     storage.setAvatarId(profile.avatarId || "");
     storage.setAvatarUrl(profile.avatarUrl || "");
   }

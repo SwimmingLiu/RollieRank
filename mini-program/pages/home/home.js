@@ -54,7 +54,7 @@ Page({
     // 从练习返回时刷新最近记录，不重新拉取目录缓存。
     this.refreshRecent();
     cloudSync.syncAll().then(result => {
-      if (result && result.attemptCount) this.refreshRecent();
+      if (result && result.synced) this.refreshRecent();
     }).catch(() => {});
   },
 

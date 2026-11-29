@@ -8,6 +8,34 @@ const fault = (statusCode, message, detail) =>
   Object.assign(new Error(message), { statusCode, ...(detail ? { detail } : {}) });
 
 export const OMR_IMAGE_LIMIT = 12 * 1024 * 1024;
+export const OMR_MAX_PIXELS = 25_000_000;
+export const OMR_MAX_DIMENSION = 8000;
+
+// 在调用 jpeg-js 分配整帧 RGBA 内存前先读取 SOF 头尺寸，防止小体积超高分辨率 JPEG 炸弹触发 OOM。
+export function readJpegDimensions(bytes) {
+  if (!bytes || bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let offset = 2;
+  while (offset + 4 <= bytes.length) {
+    if (bytes[offset] !== 0xff) break;
+    while (offset < bytes.length && bytes[offset] === 0xff) offset++;
+    if (offset >= bytes.length) break;
+    const marker = bytes[offset++];
+    if (marker === 0xd9 || marker === 0xda) break;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (offset + 2 > bytes.length) break;
+    const segLen = (bytes[offset] << 8) | bytes[offset + 1];
+    if (segLen < 2 || offset + segLen > bytes.length) break;
+    const isSof = (marker >= 0xc0 && marker <= 0xc3) || (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) || (marker >= 0xcd && marker <= 0xcf);
+    if (isSof && segLen >= 7) {
+      const height = (bytes[offset + 3] << 8) | bytes[offset + 4];
+      const width = (bytes[offset + 5] << 8) | bytes[offset + 6];
+      return { width, height };
+    }
+    offset += segLen;
+  }
+  return null;
+}
 
 // 读取 JPEG EXIF Orientation（1–8）：手机直传原图常把旋转写在 EXIF 里而非像素矩阵中，
 // 忽略它会导致竖拍照片按横图进入识别引擎。
@@ -99,15 +127,26 @@ export function decodeImage(bytes) {
   if (bytes.length > OMR_IMAGE_LIMIT) throw fault(413, "图片不能超过 12 MB，请压缩后重试。");
   const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
   if (!isJpeg) throw fault(415, "目前只支持 JPEG 答题卡照片。");
+  const headerDims = readJpegDimensions(bytes);
+  if (headerDims) {
+    if (headerDims.width <= 0 || headerDims.height <= 0) throw fault(422, "图片尺寸无效。");
+    if (headerDims.width > OMR_MAX_DIMENSION || headerDims.height > OMR_MAX_DIMENSION ||
+        headerDims.width * headerDims.height > OMR_MAX_PIXELS) {
+      throw fault(422, "图片分辨率过高，请压缩后重新拍摄上传。");
+    }
+  }
   const orientation = readExifOrientation(bytes);
   let decoded;
   try {
-    decoded = jpeg.decode(bytes, { useTArray: true, maxMemoryUsageInMB: 512 });
+    decoded = jpeg.decode(bytes, { useTArray: true, maxMemoryUsageInMB: 256 });
   } catch (error) {
     throw fault(422, "图片无法解码，请换一张清晰的照片。", error.message);
   }
   const { width, height, data } = decoded;
   if (!width || !height) throw fault(422, "图片尺寸无效。");
+  if (width > OMR_MAX_DIMENSION || height > OMR_MAX_DIMENSION || width * height > OMR_MAX_PIXELS) {
+    throw fault(422, "图片分辨率过高，请压缩后重新拍摄上传。");
+  }
   return applyOrientation({ width, height, data }, orientation);
 }
 

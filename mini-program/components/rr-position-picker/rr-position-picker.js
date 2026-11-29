@@ -418,6 +418,12 @@ Component({
     },
 
     parentPath() {
+      const crumbs = Array.isArray(this.data.breadcrumbs) ? this.data.breadcrumbs : [];
+      if (crumbs.length) {
+        let cut = crumbs.length - 1;
+        while (cut > 0 && crumbs[cut]?.automatic) cut -= 1;
+        return this.pathFrom(crumbs.slice(0, cut));
+      }
       const parent = { ...this.path };
       delete parent.positionId;
       const fields = Object.values(FIELDS);

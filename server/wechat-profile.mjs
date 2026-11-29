@@ -170,20 +170,26 @@ export function createWechatProfileService({ readCatalog, mutateCatalog, moderat
   async function applyMediaCheckResult(payload) {
     if (!payload?.traceId || payload.suggest !== "risky") return false;
     let matched = false;
+    const keysToDelete = new Set();
     await mutateCatalog(({ features }) => {
       for (const profile of Object.values(features.wechatProfiles ?? {})) {
         if (profile?.avatar?.traceId === payload.traceId) {
           matched = true;
+          if (profile.avatar.key) keysToDelete.add(profile.avatar.key);
           delete profile.avatar;
         }
       }
       for (const profile of Object.values(features.wechatProfilesByAccount ?? {})) {
         if (profile?.avatar?.traceId === payload.traceId) {
           matched = true;
+          if (profile.avatar.key) keysToDelete.add(profile.avatar.key);
           delete profile.avatar;
         }
       }
     });
+    if (keysToDelete.size && typeof avatarStorage.deleteObject === "function") {
+      await Promise.allSettled([...keysToDelete].map((key) => avatarStorage.deleteObject(key)));
+    }
     return matched;
   }
 
@@ -257,6 +263,9 @@ export function createWechatProfileService({ readCatalog, mutateCatalog, moderat
       const tokenUserKey = hasDeviceToken ? createHash("sha256").update(input.token).digest("hex") : "";
       const tokenProfile = tokenUserKey ? initialCatalog.features.wechatProfiles?.[tokenUserKey] : null;
       const tokenOwner = tokenProfile?.accountId || accountIdForGuest(initialCatalog, tokenProfile?.guestId);
+      if (tokenOwner && !accountId) {
+        throw failure(401, "该本机资料已关联微信账号，请先登录后访问。");
+      }
       // 若本机旧 profile-token 已归属另一微信账号，切到当前账号独立键，严禁串号覆写或复制手机号密文。
       const tokenBelongsToOther = Boolean(tokenOwner && accountId && tokenOwner !== accountId);
       const user = (hasDeviceToken && !tokenBelongsToOther) ? tokenUserKey : `account:${accountId}`;
@@ -277,10 +286,18 @@ export function createWechatProfileService({ readCatalog, mutateCatalog, moderat
         }
         patch.name = name;
       }
+      let uploadedAvatarKey = "";
       if (input.avatar !== undefined) {
         const parsed = avatarImage(input.avatar);
+        if (sec.isEnabled()) {
+          const syncCheck = await sec.checkImageSync({ bytes: parsed.bytes, mime: parsed.mime });
+          if (syncCheck?.suggest === "risky") {
+            throw failure(422, "头像未通过微信安全检测，请更换。");
+          }
+        }
         if (avatarStorage.isEnabled()) {
           const uploaded = await avatarStorage.uploadAvatar({ id: parsed.id, bytes: parsed.bytes, mime: parsed.mime });
+          uploadedAvatarKey = uploaded.key || "";
           patch.avatar = { id: parsed.id, mime: parsed.mime, url: uploaded.url, key: uploaded.key };
         } else {
           patch.avatar = { id: parsed.id, mime: parsed.mime, data: parsed.data };
@@ -342,43 +359,51 @@ export function createWechatProfileService({ readCatalog, mutateCatalog, moderat
       if (Object.keys(mergedPatch).length || shouldSyncAccount) {
         mergedPatch.updatedAt = Date.now();
       }
-      const profile = (Object.keys(mergedPatch).length || shouldSyncAccount)
-        ? await mutateCatalog((store) => {
-          if (guestId) {
-            const currentOwner = accountIdForGuest(store, guestId);
-            if (currentOwner && currentOwner !== accountId) {
-              throw failure(403, "该本机身份已关联其他微信账号。");
+      let profile;
+      try {
+        profile = (Object.keys(mergedPatch).length || shouldSyncAccount)
+          ? await mutateCatalog((store) => {
+            if (guestId) {
+              const currentOwner = accountIdForGuest(store, guestId);
+              if (currentOwner && currentOwner !== accountId) {
+                throw failure(403, "该本机身份已关联其他微信账号。");
+              }
             }
-          }
-          const features = store.features;
-          const profiles = features.wechatProfiles ??= {};
-          const previousOwner = profiles[user]?.phone?.owner;
-          if (mergedPatch.phone && previousOwner && previousOwner !== mergedPatch.phone.owner) {
-            throw failure(403, "请使用原微信账号更新手机号。");
-          }
-          const effectiveGuestId = guestId || (typeof profiles[user]?.guestId === "string" ? profiles[user].guestId : "");
-          const canBindGuest = Boolean(
-            accountId && effectiveGuestId && (accountIdForGuest(store, effectiveGuestId) === accountId || linkAccountGuest(store, accountId, effectiveGuestId)),
-          );
-          const next = { ...profiles[user], ...mergedPatch };
-          if (accountId && next.guestId && !canBindGuest) {
-            // 未验证归属的匿名老设备不得通过资料接口自动并入当前微信账号。
-            delete next.guestId;
-          }
-          profiles[user] = next;
-          if (accountId) {
-            const byAccount = features.wechatProfilesByAccount ??= {};
-            byAccount[accountId] = {
-              ...(byAccount[accountId] || {}),
-              ...(next.name ? { name: next.name } : {}),
-              ...(next.avatar ? { avatar: next.avatar } : {}),
-              ...(next.phone ? { phone: next.phone } : {}),
-              updatedAt: next.updatedAt,
-            };
-          }
-          return next;
-        })
-        : (existingProfile || accountProfile);
+            const features = store.features;
+            const profiles = features.wechatProfiles ??= {};
+            const previousOwner = profiles[user]?.phone?.owner;
+            if (mergedPatch.phone && previousOwner && previousOwner !== mergedPatch.phone.owner) {
+              throw failure(403, "请使用原微信账号更新手机号。");
+            }
+            const effectiveGuestId = guestId || (typeof profiles[user]?.guestId === "string" ? profiles[user].guestId : "");
+            const canBindGuest = Boolean(
+              accountId && effectiveGuestId && (accountIdForGuest(store, effectiveGuestId) === accountId || linkAccountGuest(store, accountId, effectiveGuestId)),
+            );
+            const next = { ...profiles[user], ...mergedPatch };
+            if (accountId && next.guestId && !canBindGuest) {
+              // 未验证归属的匿名老设备不得通过资料接口自动并入当前微信账号。
+              delete next.guestId;
+            }
+            profiles[user] = next;
+            if (accountId) {
+              const byAccount = features.wechatProfilesByAccount ??= {};
+              byAccount[accountId] = {
+                ...(byAccount[accountId] || {}),
+                ...(next.name ? { name: next.name } : {}),
+                ...(next.avatar ? { avatar: next.avatar } : {}),
+                ...(next.phone ? { phone: next.phone } : {}),
+                updatedAt: next.updatedAt,
+              };
+            }
+            return next;
+          })
+          : (existingProfile || accountProfile);
+      } catch (error) {
+        if (uploadedAvatarKey && typeof avatarStorage.deleteObject === "function") {
+          await avatarStorage.deleteObject(uploadedAvatarKey).catch(() => {});
+        }
+        throw error;
+      }
       if (patch.avatar && sec.isMediaCallbackReady()) {
         resolvedOpenId ||= await sec.resolveOpenId({ openid: input.openid, wxCode: input.wxCode, guestId: user });
         if (resolvedOpenId) {

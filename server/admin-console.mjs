@@ -3,6 +3,7 @@ import { CHOICES, gradeVersion, parseQuestionCsv, publicVersion, roundedScoreRat
 import { createWechatModeration, normalizeKeywords } from "./wechat-moderation.mjs";
 import { createFeedbackService } from "./feedback.mjs";
 import { createQiniuStorage, readQiniuConfig } from "./qiniu-oss.mjs";
+import { accountIdForGuest, linkedGuestIds } from "./account-identity.mjs";
 
 const SESSION_COOKIE = "rr_admin_session";
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -54,7 +55,13 @@ function parseCookies(header) {
     if (idx < 0) continue;
     const key = part.slice(0, idx).trim();
     const value = part.slice(idx + 1).trim();
-    if (key) result[key] = decodeURIComponent(value);
+    if (key) {
+      try {
+        result[key] = decodeURIComponent(value);
+      } catch {
+        result[key] = value;
+      }
+    }
   }
   return result;
 }
@@ -139,7 +146,10 @@ function paperTitleMap(store) {
 
 function positionLabelMap(store) {
   const map = new Map();
-  const dirs = store.features?.positions?.directories ?? [];
+  const dirs = [
+    ...Object.values(store.features?.positions?.catalogs ?? {}),
+    ...(Array.isArray(store.features?.positions?.directories) ? store.features.positions.directories : []),
+  ];
   for (const dir of dirs) {
     for (const pos of dir?.positions ?? []) {
       if (pos?.id) {
@@ -777,14 +787,19 @@ export function createAdminConsoleService({
       const result = await mutateCatalog((store) => {
         store.features ??= {};
         store.features.users ??= {};
-        const prev = store.features.users[userId] ?? {};
-        store.features.users[userId] = {
-          ...prev,
-          muted,
-          muteReason: muted ? reason : "",
-          mutedAt: muted ? Date.now() : null,
-          updatedAt: Date.now(),
-        };
+        const now = Date.now();
+        const accountId = accountIdForGuest(store, userId);
+        const targets = linkedGuestIds(store, { accountId, guestId: userId });
+        for (const gid of targets) {
+          const prev = store.features.users[gid] ?? {};
+          store.features.users[gid] = {
+            ...prev,
+            muted,
+            muteReason: muted ? reason : "",
+            mutedAt: muted ? now : null,
+            updatedAt: now,
+          };
+        }
         appendAudit(
           store,
           muted ? "禁言用户" : "解除用户禁言",
@@ -1003,13 +1018,17 @@ export function createAdminConsoleService({
             for (const comment of targets) {
               if (!comment.guestId) continue;
               store.features.users ??= {};
-              store.features.users[comment.guestId] = {
-                ...(store.features.users[comment.guestId] ?? {}),
-                muted: true,
-                muteReason: reason || "发布违规评论",
-                mutedAt: now,
-                updatedAt: now,
-              };
+              const accountId = comment.accountId || accountIdForGuest(store, comment.guestId);
+              const muteTargets = linkedGuestIds(store, { accountId, guestId: comment.guestId });
+              for (const gid of muteTargets) {
+                store.features.users[gid] = {
+                  ...(store.features.users[gid] ?? {}),
+                  muted: true,
+                  muteReason: reason || "发布违规评论",
+                  mutedAt: now,
+                  updatedAt: now,
+                };
+              }
             }
           }
           const removedRoots = new Set(targets.filter((c) => !c.parentId).map((c) => c.id));
@@ -1151,30 +1170,57 @@ export function createAdminConsoleService({
         let recalculated = 0;
         if (decision === "approve") {
           for (const item of items) {
+            const currentAnswer = version.questions[item.question - 1]?.correctAnswer;
+            if (currentAnswer !== item.originalAnswer) {
+              fail(409, `第 ${item.question} 题参考答案已修订，所选依据已过期，请刷新后重新核对。`);
+            }
             if (!CHOICES.includes(item.suggestedAnswer)) fail(400, `第 ${item.question} 题答案无效。`);
+          }
+          const changes = items.map((i) => ({
+            question: i.question,
+            beforeAnswer: version.questions[i.question - 1].correctAnswer,
+            afterAnswer: i.suggestedAnswer,
+          }));
+          for (const item of items) {
             version.questions[item.question - 1].correctAnswer = item.suggestedAnswer;
           }
           toRevision = fromRevision + 1;
           version.answerRevision = toRevision;
+          const revisionId = randomUUID();
           const attemptChanges = [];
           for (const [receiptKey, receipt] of Object.entries(store.receipts ?? {})) {
             if (!receipt || receipt.isSample || receipt.versionId !== version.id) continue;
             const before = receipt.report;
             const after = gradeVersion(version, receipt.answers);
+            const beforeSummary = { totalCents: before.totalCents, maxCents: before.maxCents, correct: before.correct, wrong: before.wrong, blank: before.blank };
+            const afterSummary = { totalCents: after.totalCents, maxCents: after.maxCents, correct: after.correct, wrong: after.wrong, blank: after.blank };
+            const deltaCents = after.totalCents - before.totalCents;
             receipt.report = after;
             receipt.answerRevision = toRevision;
+            receipt.correctionHistory ??= [];
+            receipt.correctionHistory.push({
+              revisionId,
+              reviewId,
+              createdAt: now,
+              fromRevision,
+              toRevision,
+              questionNumbers,
+              before: beforeSummary,
+              after: afterSummary,
+              deltaCents,
+            });
             recalculated += 1;
             attemptChanges.push({
               receiptKey,
               attemptId: receipt.id,
-              before: { totalCents: before.totalCents, maxCents: before.maxCents, correct: before.correct, wrong: before.wrong, blank: before.blank },
-              after: { totalCents: after.totalCents, maxCents: after.maxCents, correct: after.correct, wrong: after.wrong, blank: after.blank },
-              deltaCents: after.totalCents - before.totalCents,
+              before: beforeSummary,
+              after: afterSummary,
+              deltaCents,
             });
           }
           data.revisions ??= [];
           data.revisions.unshift({
-            id: randomUUID(),
+            id: revisionId,
             reviewId,
             feedbackId,
             versionId: version.id,
@@ -1184,7 +1230,7 @@ export function createAdminConsoleService({
             toRevision,
             reason,
             createdAt: now,
-            changes: items.map((i) => ({ question: i.question, beforeAnswer: i.originalAnswer, afterAnswer: i.suggestedAnswer })),
+            changes,
             attemptChanges,
           });
           if (rewardPoints > 0 && feedback.guestId) {

@@ -10,7 +10,7 @@ import { createWalletDatabase, migrateWalletDatabase } from "../../server/tool-c
 import { startWalletPostgres } from "./wallet-postgres.mjs";
 
 export async function createWalletTestServer({
-  groupApproved = false, clock, exchange, fetchImpl, verifyInviteVisit, port = 0, postgres, env = {}, moderation,
+  groupApproved = false, clock, exchange, fetchImpl, verifyInviteVisit, port = 0, postgres, env = {}, moderation, featureFactories,
 } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "rollierank-wallet-"));
   const dataDirectory = pathToFileURL(directory + sep);
@@ -26,7 +26,7 @@ export async function createWalletTestServer({
       await migrateWalletDatabase(database);
     }
     api = await createApi({
-      dataDirectory, moderation,
+      dataDirectory, moderation, ...(featureFactories ? { featureFactories } : {}),
       toolCreditOptions: {
         database, testEnvironment: true,
         env: {

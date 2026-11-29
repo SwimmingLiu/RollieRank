@@ -1,4 +1,5 @@
 const api = require("../../services/api.js");
+const cloudSync = require("../../services/cloud-sync.js");
 const credits = require("../../services/tool-credits.js");
 const storage = require("../../utils/storage.js");
 const catalogUtil = require("../../utils/catalog.js");
@@ -688,7 +689,19 @@ Page({
       wx.showLoading({ title: "正在登录", mask: true });
       let wallet;
       try {
-        await credits.login({ bindLegacy: false });
+        const signedIn = await cloudSync.ensureSession();
+        if (!signedIn) {
+          const candidate = credits.legacyBindCandidate();
+          try {
+            await credits.login({ bindLegacy: candidate.eligible });
+          } catch (error) {
+            if (candidate.eligible && (error?.statusCode === 400 || error?.statusCode === 409)) {
+              await credits.login({ bindLegacy: false });
+            } else {
+              throw error;
+            }
+          }
+        }
         wallet = await credits.wallet(0);
       } catch (error) {
         wx.hideLoading();
@@ -894,7 +907,13 @@ Page({
         quotedCost,
         operationId: storage.uuid(),
       });
-      if (seq !== this.scanSeq) return;
+      const billedAmount = result && result.billing && Number(result.billing.charged);
+      if (seq !== this.scanSeq) {
+        if (!this.unloaded && Number.isFinite(billedAmount) && billedAmount > 0) {
+          this.refreshScanCredits();
+        }
+        return;
+      }
       const summary = omrUtil.summarizeOmrResult(result, {
         questionCount: this.version.questionCount,
         currentAnswers: this.data.answers,
@@ -1081,15 +1100,18 @@ Page({
       timing.clearEntryTiming(this.version.id, this.attemptId);
       this.attemptId = "";
       wx.hideLoading();
+      if (this.unloaded) return;
       wx.redirectTo({ url: `/pages/report/report?attemptId=${attempt.id}` });
     } catch (error) {
       wx.hideLoading();
+      if (this.unloaded) return;
       if (this.attemptId) this.setData({ submitting: false, sheet: "submit" });
       wx.showModal({ title: "交卷未完成", content: error.message, showCancel: false });
     }
   },
 
   onUnload() {
+    this.unloaded = true;
     this.scanSeq = (this.scanSeq || 0) + 1;
     this.sheetDrag?.reset();
     this.clearPageTurnTimers();

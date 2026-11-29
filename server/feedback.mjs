@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { defaultNickname, wechatProfilesByGuest } from "./wechat-profile.mjs";
 import { createQiniuStorage, readQiniuConfig } from "./qiniu-oss.mjs";
+import { linkedGuestIds, resolveRequestAccount } from "./account-identity.mjs";
 
 const WECHAT_API = "https://api.weixin.qq.com";
 const GUEST_ID_RE = /^[\w-]{10,80}$/;
@@ -312,7 +313,7 @@ function authorizeReviewToken(input, env = process.env) {
   }
 }
 
-export function createFeedbackService({ readCatalog, mutateCatalog }, {
+export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
   env = process.env,
   fetchImpl = globalThis.fetch,
   exchangeOpenId,
@@ -323,6 +324,10 @@ export function createFeedbackService({ readCatalog, mutateCatalog }, {
   const secret = env.ROLLIERANK_WECHAT_APP_SECRET?.trim() || "";
   const wechatReady = Boolean(appId && secret);
   const imageStorage = oss ?? createQiniuStorage({ config: readQiniuConfig(env), fetchImpl });
+  async function purgeOssKeys(keys) {
+    if (!keys.length || typeof imageStorage.deleteObject !== "function") return;
+    await Promise.allSettled(keys.map((key) => imageStorage.deleteObject(key)));
+  }
   let accessToken = "";
   let accessTokenExpires = 0;
   let pendingToken = null;
@@ -650,11 +655,13 @@ export function createFeedbackService({ readCatalog, mutateCatalog }, {
   async function deleteFeedback({ feedbackId, operator = "admin" }) {
     const id = typeof feedbackId === "string" ? feedbackId.trim() : "";
     if (!id) throw fault(400, "缺少反馈编号。");
-    return await mutateCatalog((store) => {
+    let keysToDelete = [];
+    const result = await mutateCatalog((store) => {
       const data = writableFeedbackData(store, env);
       const index = data.items.findIndex((entry) => entry.id === id);
       if (index < 0) throw fault(404, "找不到这条反馈。");
       const [removed] = data.items.splice(index, 1);
+      keysToDelete = (removed.images ?? []).map((img) => img?.key).filter(Boolean);
       store.audit ??= [];
       store.audit.unshift({
         id: randomUUID(),
@@ -665,6 +672,8 @@ export function createFeedbackService({ readCatalog, mutateCatalog }, {
       });
       return { ok: true, id };
     });
+    if (keysToDelete.length) await purgeOssKeys(keysToDelete);
+    return result;
   }
 
   async function updateNotifySettings(input, operator = "admin") {
@@ -812,7 +821,7 @@ export function createFeedbackService({ readCatalog, mutateCatalog }, {
     });
   }
 
-  async function handle({ pathname, method, query, input, send }) {
+  async function handle({ request, pathname, method, query, input, send }) {
     // 1. 用户提交反馈
     if (method === "POST" && pathname === "/api/feedback") {
       const guestId = validateGuestId(input.guestId);
@@ -868,43 +877,51 @@ export function createFeedbackService({ readCatalog, mutateCatalog }, {
         return { ...meta, dataUri };
       }));
 
+      const uploadedKeys = storedImages.map((img) => img.key).filter(Boolean);
       let isReplay = false;
-      const savedItem = await mutateCatalog((store) => {
-        const data = writableFeedbackData(store, env);
-        const existing = data.items.find((entry) => entry.id === feedbackId);
-        if (existing) {
-          if (existing.guestId !== guestId) {
-            throw fault(409, "反馈编号冲突，请重新提交。");
+      let savedItem;
+      try {
+        savedItem = await mutateCatalog((store) => {
+          const data = writableFeedbackData(store, env);
+          const existing = data.items.find((entry) => entry.id === feedbackId);
+          if (existing) {
+            if (existing.guestId !== guestId) {
+              throw fault(409, "反馈编号冲突，请重新提交。");
+            }
+            isReplay = true;
+            return existing;
           }
-          isReplay = true;
-          return existing;
-        }
-        const cutoff = now() - RATE_LIMIT_WINDOW_MS;
-        const recentCount = data.items.filter((entry) => entry.guestId === guestId && (entry.createdAt || 0) >= cutoff).length;
-        if (recentCount >= RATE_LIMIT_MAX) {
-          throw fault(429, "提交过于频繁，请稍后再试。");
-        }
-        const profile = wechatProfilesByGuest(store).get(guestId);
-        const nickname = profile?.name || rawNickname || defaultNickname(guestId);
-        const timestamp = now();
-        const item = {
-          id: feedbackId,
-          guestId,
-          nickname,
-          category,
-          content,
-          contact,
-          images: storedImages,
-          clientMeta,
-          status: "pending",
-          reply: null,
-          notifySummary: null,
-          createdAt: timestamp,
-          updatedAt: timestamp,
-        };
-        data.items.unshift(item);
-        return item;
-      });
+          const cutoff = now() - RATE_LIMIT_WINDOW_MS;
+          const recentCount = data.items.filter((entry) => entry.guestId === guestId && (entry.createdAt || 0) >= cutoff).length;
+          if (recentCount >= RATE_LIMIT_MAX) {
+            throw fault(429, "提交过于频繁，请稍后再试。");
+          }
+          const profile = wechatProfilesByGuest(store).get(guestId);
+          const nickname = profile?.name || rawNickname || defaultNickname(guestId);
+          const timestamp = now();
+          const item = {
+            id: feedbackId,
+            guestId,
+            nickname,
+            category,
+            content,
+            contact,
+            images: storedImages,
+            clientMeta,
+            status: "pending",
+            reply: null,
+            notifySummary: null,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          };
+          data.items.unshift(item);
+          return item;
+        });
+      } catch (error) {
+        if (uploadedKeys.length) await purgeOssKeys(uploadedKeys);
+        throw error;
+      }
+      if (isReplay && uploadedKeys.length) await purgeOssKeys(uploadedKeys);
 
       let notifyResult = { attempted: 0, sent: 0, failed: 0 };
       if (!isReplay) {
@@ -925,9 +942,12 @@ export function createFeedbackService({ readCatalog, mutateCatalog }, {
     // 2. 用户查看自己的反馈记录与管理员回复
     if (method === "GET" && pathname === "/api/feedback/mine") {
       const guestId = validateGuestId(query.get("guestId"));
-      const data = readFeedbackData(readCatalog(), env);
+      const authAccount = await resolveRequestAccount(billing, request);
+      const store = readCatalog();
+      const guests = linkedGuestIds(store, { accountId: authAccount?.id ?? null, guestId });
+      const data = readFeedbackData(store, env);
       const items = data.items
-        .filter((entry) => entry.guestId === guestId)
+        .filter((entry) => guests.has(entry.guestId))
         .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
         .map(publicFeedbackView);
       const repliedCount = items.filter((entry) => Boolean(entry.reply?.text)).length;

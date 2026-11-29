@@ -1,10 +1,99 @@
 import { createHash, randomUUID } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { OMR_IMAGE_LIMIT, decodeImage, toPlanes } from "./omr-image.mjs";
 import { detectSheet, recognizeSheet } from "./omr-recognize.mjs";
 
 const fault = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 const OMR_TOOL = "answer-sheet";
 const OPERATION_ID = /^[\w:.-]{1,180}$/;
+
+function isPrivateOrBlockedIp(address) {
+  const ip = String(address || "").trim().toLowerCase();
+  const family = isIP(ip);
+  if (family === 4) {
+    const parts = ip.split(".").map(Number);
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (family === 6) {
+    if (ip === "::" || ip === "::1") return true;
+    if (ip.startsWith("fc") || ip.startsWith("fd") || ip.startsWith("fe8") || ip.startsWith("fe9") || ip.startsWith("fea") || ip.startsWith("feb") || ip.startsWith("ff")) return true;
+    if (ip.startsWith("::ffff:")) {
+      const mapped = ip.slice("::ffff:".length);
+      if (isIP(mapped) === 4) return isPrivateOrBlockedIp(mapped);
+    }
+    return false;
+  }
+  return true;
+}
+
+async function assertPublicHttpUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw fault(400, "请提供有效的 http(s) 图片地址。");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw fault(400, "请提供 http(s) 图片地址。");
+  }
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost") || hostname.endsWith(".local")) {
+    throw fault(403, "不允许访问内网图片地址。");
+  }
+  if (isIP(hostname)) {
+    if (isPrivateOrBlockedIp(hostname)) throw fault(403, "不允许访问内网图片地址。");
+    return parsed;
+  }
+  let records;
+  try {
+    records = await lookup(hostname, { all: true });
+  } catch {
+    throw fault(422, "图片域名解析失败。");
+  }
+  if (!Array.isArray(records) || !records.length || records.some((item) => isPrivateOrBlockedIp(item.address))) {
+    throw fault(403, "不允许访问内网图片地址。");
+  }
+  return parsed;
+}
+
+async function readBoundedBytes(response, maxBytes) {
+  const length = Number(response.headers.get("content-length") ?? 0);
+  if (Number.isFinite(length) && length > maxBytes) {
+    throw fault(413, "图片不能超过 12 MB。");
+  }
+  if (!response.body) {
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > maxBytes) throw fault(413, "图片不能超过 12 MB。");
+    return bytes;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const buf = Buffer.from(value);
+      total += buf.length;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw fault(413, "图片不能超过 12 MB。");
+      }
+      chunks.push(buf);
+    }
+  } finally {
+    reader.releaseLock?.();
+  }
+  return Buffer.concat(chunks, total);
+}
 
 export const OMR_MAX_QUESTIONS = 300;
 
@@ -63,11 +152,61 @@ export function createOmrService({ maxCache = 40, billing = null } = {}) {
     return { ...structuredClone(result), cached: false };
   };
 
+  const executeWithBilling = async ({ bytes, input, request, send }) => {
+    const shouldBill = Boolean(billing?.enabled);
+    const account = shouldBill ? await billing.requireAccount(request) : null;
+    if (bytes.length > OMR_IMAGE_LIMIT) throw fault(413, "图片不能超过 12 MB。");
+    if (!shouldBill) {
+      const result = summarize(recognize(bytes, input), input?.expectedQuestions);
+      send(200, result);
+      return true;
+    }
+    const operationId = typeof input?.operationId === "string" && OPERATION_ID.test(input.operationId)
+      ? input.operationId
+      : randomUUID();
+    const quotedCost = input?.quotedCost !== undefined && input?.quotedCost !== null
+      ? input.quotedCost
+      : await billing.quote(OMR_TOOL);
+    const key = { accountId: account.id, tool: OMR_TOOL, operationId };
+    const reserved = await billing.reserve(key, { quotedCost, holdMs: 2 * 60 * 1000 });
+    if (reserved.state === "released" || reserved.state === "expired") {
+      throw fault(409, "该识别请求已失效，请重新拍照识别。");
+    }
+    const imageDigest = createHash("sha256").update(bytes).digest("hex");
+    const expectedDeliveryRef = `${operationId}:${imageDigest.slice(0, 16) || "ok"}`;
+    if (reserved.state === "settled" && reserved.deliveryRef && reserved.deliveryRef !== expectedDeliveryRef) {
+      throw fault(409, "该识别请求编号已用于其他答题卡，请重新拍照识别。");
+    }
+    let result;
+    try {
+      result = summarize(recognize(bytes, input), input?.expectedQuestions);
+    } catch (error) {
+      if (reserved.state === "reserved") await billing.release(key).catch(() => {});
+      throw error;
+    }
+    if (!result.recognized) {
+      if (reserved.state === "reserved") await billing.release(key).catch(() => {});
+      send(200, {
+        ...result,
+        billing: { charged: 0, cost: reserved.cost, state: "released", operationId },
+      });
+      return true;
+    }
+    const deliveryRef = `${operationId}:${String(result.imageDigest || imageDigest).slice(0, 16) || "ok"}`;
+    const settled = await billing.settle(key, deliveryRef);
+    await billing.recordToolUse(key).catch(() => {});
+    send(200, {
+      ...result,
+      billing: { charged: settled.cost, cost: settled.cost, state: settled.state, operationId },
+    });
+    return true;
+  };
+
   return async function handle({ pathname, method, input, send, request }) {
     if (!pathname.startsWith("/api/omr/")) return false;
     if (method === "POST" && pathname === "/api/omr/recognize") {
       const shouldBill = Boolean(billing?.enabled);
-      const account = shouldBill ? await billing.requireAccount(request) : null;
+      if (shouldBill) await billing.requireAccount(request);
       const base64 = input?.image;
       if (typeof base64 !== "string" || !base64)
         throw fault(400, "请先把答题卡照片转成 base64 再上传。");
@@ -76,55 +215,23 @@ export function createOmrService({ maxCache = 40, billing = null } = {}) {
       if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(payload))
         throw fault(400, "图片内容不是有效的 base64。");
       const bytes = Buffer.from(payload, "base64");
-      if (bytes.length > OMR_IMAGE_LIMIT) throw fault(413, "图片不能超过 12 MB。");
-      if (!shouldBill) {
-        const result = summarize(recognize(bytes, input), input?.expectedQuestions);
-        send(200, result);
-        return true;
-      }
-      const operationId = typeof input?.operationId === "string" && OPERATION_ID.test(input.operationId)
-        ? input.operationId
-        : randomUUID();
-      const quotedCost = input?.quotedCost !== undefined && input?.quotedCost !== null
-        ? input.quotedCost
-        : await billing.quote(OMR_TOOL);
-      const key = { accountId: account.id, tool: OMR_TOOL, operationId };
-      const reserved = await billing.reserve(key, { quotedCost, holdMs: 2 * 60 * 1000 });
-      let result;
-      try {
-        result = summarize(recognize(bytes, input), input?.expectedQuestions);
-      } catch (error) {
-        await billing.release(key).catch(() => {});
-        throw error;
-      }
-      if (!result.recognized) {
-        await billing.release(key).catch(() => {});
-        send(200, {
-          ...result,
-          billing: { charged: 0, cost: reserved.cost, state: "released", operationId },
-        });
-        return true;
-      }
-      const deliveryRef = `${operationId}:${String(result.imageDigest || "").slice(0, 16) || "ok"}`;
-      const settled = await billing.settle(key, deliveryRef);
-      await billing.recordToolUse(key).catch(() => {});
-      send(200, {
-        ...result,
-        billing: { charged: settled.cost, cost: settled.cost, state: settled.state, operationId },
-      });
-      return true;
+      return executeWithBilling({ bytes, input, request, send });
     }
     if (method === "POST" && pathname === "/api/omr/recognize-url") {
+      if (billing?.enabled) await billing.requireAccount(request);
       if (typeof input?.url !== "string" || !/^https?:\/\//.test(input.url))
         throw fault(400, "请提供 http(s) 图片地址。");
-      const response = await fetch(input.url, { signal: AbortSignal.timeout(20000) });
+      const targetUrl = await assertPublicHttpUrl(input.url);
+      let response;
+      try {
+        response = await fetch(targetUrl, { signal: AbortSignal.timeout(20000), redirect: "error" });
+      } catch (error) {
+        if (error?.statusCode) throw error;
+        throw fault(422, "图片下载失败或不允许重定向。");
+      }
       if (!response.ok) throw fault(422, `图片下载失败（HTTP ${response.status}）。`);
-      const length = Number(response.headers.get("content-length") ?? 0);
-      if (length > OMR_IMAGE_LIMIT) throw fault(413, "图片不能超过 12 MB。");
-      const bytes = Buffer.from(await response.arrayBuffer());
-      const result = summarize(recognize(bytes, input), input?.expectedQuestions);
-      send(200, result);
-      return true;
+      const bytes = await readBoundedBytes(response, OMR_IMAGE_LIMIT);
+      return executeWithBilling({ bytes, input, request, send });
     }
     if (method === "GET" && pathname === "/api/omr/health") {
       send(200, { ok: true, imageLimit: OMR_IMAGE_LIMIT, maxQuestions: OMR_MAX_QUESTIONS });

@@ -117,7 +117,7 @@ Page({
       await cloudSync.ensureSession();
       const attempts = await api.sync(this.syncIds());
       attempts.forEach(item => storage.upsertAttempt(item));
-      const attempt = attempts.find(item => item.id === this.attemptId) || attempts[0];
+      const attempt = attempts.find(item => item.id === this.attemptId);
       if (!attempt) throw new Error("这份成绩不在当前身份下，请回到练习记录查看。");
       this.apply(attempt);
       this.refreshExtras(attempt);
@@ -138,7 +138,7 @@ Page({
     try {
       const attempts = await api.sync(this.syncIds());
       attempts.forEach(item => storage.upsertAttempt(item));
-      const attempt = attempts.find(item => item.id === this.attemptId) || attempts[0];
+      const attempt = attempts.find(item => item.id === this.attemptId);
       if (attempt) {
         this.apply(attempt);
         this.refreshExtras(attempt);

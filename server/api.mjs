@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { PAPERS } from "../src/data/papers.js";
 import { IMPORTED_PAPERS } from "../src/data/imported-papers.js";
 import { DEFAULT_RULES } from "../src/scoring.js";
@@ -214,7 +214,7 @@ export async function createApi({
   });
   await flushInviteUses();
   const featureContext = { readCatalog, mutateCatalog, dataDirectory, cache: linkCache, moderation, localCliBypass };
-  const feedbackService = createFeedbackService(featureContext, feedbackOptions);
+  const feedbackService = createFeedbackService({ ...featureContext, billing: toolCredits.billing }, feedbackOptions);
   services.push(feedbackService);
   // 自有短链与微信短链共用同一个 Redis 缓存，短链表存在 features.shortLinks 里随业务数据落盘。
   for (const factory of [...featureFactories, createMiniappLinkService, createShortLinkService])
@@ -278,13 +278,23 @@ export async function createApi({
             return true;
         return false;
       };
-      // 本地默认无需凭证；配置维护者凭证后，管理接口必须带匹配的 Bearer 令牌。
+      // 本地默认无需凭证；生产环境或配置维护者凭证后，管理接口必须带匹配的 Bearer 令牌（恒定时间比对）。
       const requireAdmin = () => {
+        if (localCliBypass) return;
         const expected = process.env.ROLLIERANK_REVIEW_TOKEN?.trim();
-        if (!expected) return;
+        if (!expected) {
+          if (process.env.NODE_ENV === "production") {
+            const error = new Error("未配置维护者凭证，管理接口不可用。");
+            error.statusCode = 503;
+            throw error;
+          }
+          return;
+        }
         const header = request.headers.authorization ?? "";
         const provided = header.startsWith("Bearer ") ? header.slice(7) : "";
-        if (provided !== expected) {
+        const ha = createHash("sha256").update(provided).digest();
+        const hb = createHash("sha256").update(expected).digest();
+        if (!provided || !timingSafeEqual(ha, hb)) {
           const error = new Error("需要维护者凭证。");
           error.statusCode = 401;
           throw error;
@@ -323,7 +333,7 @@ export async function createApi({
       // 音频、图片和答题卡拍照需允许有界的媒体请求，其余接口继续保持原来的 1 MB 限额。
       const bodyLimit = pathname === "/api/omr/recognize"
         ? 17 * 1024 * 1024
-        : (pathname.startsWith("/api/discussions") || pathname === "/api/miniprogram-web/poster")
+        : (pathname.startsWith("/api/discussions") || pathname.startsWith("/api/feedback") || pathname === "/api/miniprogram-web/poster")
           ? 8 * 1024 * 1024 : 1024 * 1024;
       for await (const chunk of request) {
         // 逐块转字符串会损坏跨块的中文字符；先按字节计数，完整接收后再解码。
