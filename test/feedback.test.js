@@ -10,7 +10,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { chromium } from "playwright";
 import { createApi } from "../server/api.mjs";
-import { buildSubscribeMessageData, formatSubscribeFieldValue } from "../server/feedback.mjs";
+import {
+  buildSubscribeMessageData,
+  buildReplySubscribeMessageData,
+  buildDingtalkFeedbackMessage,
+  signDingtalkWebhookUrl,
+  validateDingtalkWebhook,
+  formatSubscribeFieldValue,
+} from "../server/feedback.mjs";
 import { firstReleaseCounts } from "../deploy/check-first-release.mjs";
 import { pngUri } from "./discussions-fixtures.mjs";
 
@@ -546,9 +553,299 @@ ${footerHtml}
       if (width === 390) {
         await page.screenshot({ path: path.join(visualDir, "feedback-mp-personal-nav-390.png") });
       }
+
+      // Render redesigned "我的反馈" page (replied card with flush warm parchment reply band + pending card)
+      const logoUri = `data:image/png;base64,${readFileSync(path.join(ROOT, "mini-program/assets/rollierank-logo.png")).toString("base64")}`;
+      const thumbUri = pngUri();
+      const mineHtml = renderHtml(
+        `<div class="nav"><div class="nav__inner" style="padding:10px 18px;display:flex;align-items:center;justify-content:space-between;"><img src="${icons.back}" style="width:20px;height:20px;" /><span class="nav__title" style="font-size:17px;font-weight:700;">我的反馈</span><span style="font-size:13px;color:#7a6a55;">写反馈</span></div></div>`,
+        `<div class="fb"><div class="fb__mine"><div class="fb__list">
+          <div class="fb__item">
+            <div class="fb__item-main">
+              <div class="fb__item-head">
+                <span class="fb__item-cat">功能建议</span>
+                <div class="fb__item-status fb__item-status--replied"><div class="fb__item-dot"></div><span>已回复</span></div>
+              </div>
+              <span class="fb__item-content">测试一下提醒功能，希望处理完成后能及时收到通知并看到清晰回复。</span>
+              <div class="fb__item-images"><img class="fb__item-img" src="${thumbUri}" /></div>
+              <div class="fb__item-foot"><span class="fb__item-time num">2026-11-29 16:29</span><span class="fb__item-contact">thesoulears</span></div>
+            </div>
+            <div class="fb__reply">
+              <div class="fb__reply-head">
+                <div class="fb__reply-author"><div class="fb__reply-avatar"><img src="${logoUri}" /></div><span class="fb__reply-title">卷卷小榜回复</span></div>
+                <span class="fb__reply-time num">2026-11-29 16:55</span>
+              </div>
+              <div class="fb__reply-body"><span class="fb__reply-text">测试回复：反馈已处理完成，已接入双向微信服务通知与钉钉群实时提醒，点击卡片可直接回到本页查看详情。</span></div>
+            </div>
+          </div>
+          <div class="fb__item">
+            <div class="fb__item-main">
+              <div class="fb__item-head">
+                <span class="fb__item-cat">功能建议</span>
+                <div class="fb__item-status fb__item-status--pending"><div class="fb__item-dot"></div><span>待处理</span></div>
+              </div>
+              <span class="fb__item-content">测试一下</span>
+              <div class="fb__item-images"><img class="fb__item-img" src="${thumbUri}" /></div>
+              <div class="fb__item-foot"><span class="fb__item-time num">2026-11-29 14:42</span><span class="fb__item-contact">thesoulears</span></div>
+            </div>
+          </div>
+        </div></div></div>`,
+      );
+      await page.setContent(mineHtml, { waitUntil: "load" });
+      const mineMetrics = await page.evaluate(() => {
+        const card = document.querySelector(".fb__item").getBoundingClientRect();
+        const foot = document.querySelector(".fb__item-foot").getBoundingClientRect();
+        const reply = document.querySelector(".fb__reply").getBoundingClientRect();
+        return {
+          overflow: document.documentElement.scrollWidth > window.innerWidth,
+          chronological: foot.bottom <= reply.top + 1,
+          flushWidth: Math.abs(reply.width - (card.width - 2)) <= 2,
+        };
+      });
+      assert.equal(mineMetrics.overflow, false, `feedback mine page overflows at ${width}px`);
+      assert.equal(mineMetrics.chronological, true, `user submit time must appear above official reply at ${width}px`);
+      assert.equal(mineMetrics.flushWidth, true, `reply band must sit flush inside card without box-in-box borders at ${width}px`);
+      await page.screenshot({ path: path.join(visualDir, `feedback-mp-mine-${width}.png`) });
       await page.close();
     }
   } finally {
     await browser.close();
+  }
+});
+
+test("Bidirectional WeChat subscribe notifications support remarkKey (thing8) and notify user once when feedback is handled", async () => {
+  const wechatCalls = [];
+  const mockFetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    const body = init.body ? JSON.parse(init.body) : null;
+    wechatCalls.push({ path: u.pathname, query: Object.fromEntries(u.searchParams), body });
+    if (u.pathname === "/cgi-bin/stable_token") {
+      return new Response(JSON.stringify({ access_token: "tok-bidir", expires_in: 7200 }), { status: 200 });
+    }
+    if (u.pathname === "/sns/jscode2session") {
+      return new Response(JSON.stringify({ openid: `openid-${u.searchParams.get("js_code")}` }), { status: 200 });
+    }
+    if (u.pathname === "/cgi-bin/message/subscribe/send") {
+      return new Response(JSON.stringify({ errcode: 0, errmsg: "ok" }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  // 1. Exact 5-field template HbXERytt9mNi5FmI8zc_Q-I1_Y0IP9i2n_nFnhweflI payload formatting
+  const ts = Date.UTC(2026, 10, 29, 7, 0); // 2026-11-29 15:00 Asia/Shanghai
+  const fieldMap = { userKey: "thing2", contentKey: "thing3", categoryKey: "thing5", timeKey: "time6", remarkKey: "thing8" };
+  const adminPayload = buildSubscribeMessageData(fieldMap, {
+    category: "suggestion",
+    content: "希望支持导出错题本",
+    nickname: "卷友小刘",
+    createdAt: ts,
+  });
+  assert.deepEqual(adminPayload, {
+    thing5: { value: "功能建议" },
+    thing3: { value: "希望支持导出错题本" },
+    time6: { value: "2026-11-29 15:00" },
+    thing2: { value: "卷友小刘" },
+    thing8: { value: "点击卡片查看反馈详情" },
+  });
+  const replyPayload = buildReplySubscribeMessageData(fieldMap, {
+    status: "replied",
+    reply: { text: "已上线错题导出功能", repliedAt: ts },
+    updatedAt: ts,
+  });
+  assert.deepEqual(replyPayload, {
+    thing5: { value: "已回复" },
+    thing3: { value: "已上线错题导出功能" },
+    time6: { value: "2026-11-29 15:00" },
+    thing2: { value: "卷卷小榜团队" },
+    thing8: { value: "点击查看处理详情" },
+  });
+
+  // 2. Full HTTP round-trip: admin configures 5-field template -> subscribes -> user submits with replySubscribe -> admin replies -> user notified once
+  const srv = await startFeedbackServer({
+    feedbackOptions: { fetchImpl: mockFetch },
+    env: {
+      ...process.env,
+      ROLLIERANK_ADMIN_USER: "admin",
+      ROLLIERANK_ADMIN_PASSWORD: "Password123!",
+      ROLLIERANK_REVIEW_TOKEN: "review-secret-token",
+      ROLLIERANK_WECHAT_APP_ID: "wx1234567890abcdef",
+      ROLLIERANK_WECHAT_APP_SECRET: "secret-abc",
+    },
+  });
+  try {
+    const setup = await srv.request("/admin/api/setup", {
+      username: "admin",
+      password: "Password123!",
+      confirmPassword: "Password123!",
+    });
+    assert.equal(setup.status, 200);
+    const cookie = setup.headers.get("set-cookie").split(";")[0];
+
+    const tmplId = "HbXERytt9mNi5FmI8zc_Q-I1_Y0IP9i2n_nFnhweflI";
+    const saveCfg = await srv.request(
+      "/admin/api/feedback/notify-settings",
+      { enabled: true, templateId: tmplId, miniprogramState: "formal", page: "pages/admin/admin", fieldMap, replyNotifyEnabled: true },
+      { Cookie: cookie },
+    );
+    assert.equal(saveCfg.status, 200);
+    assert.equal(saveCfg.data.notify.fieldMap.remarkKey, "thing8");
+    assert.equal(saveCfg.data.notify.replyNotifyReady, true);
+
+    // Public notify-config exposes only non-sensitive replyTemplateId
+    const pubCfg = await srv.request("/api/feedback/notify-config");
+    assert.equal(pubCfg.status, 200);
+    assert.equal(pubCfg.data.replyNotifyEnabled, true);
+    assert.equal(pubCfg.data.replyTemplateId, tmplId);
+
+    // Admin subscribes once
+    const subAdmin = await srv.request("/api/feedback/admin/subscribe", {
+      reviewToken: "review-secret-token",
+      wxCode: "admin-code-1",
+      label: "站长",
+      accepted: true,
+    });
+    assert.equal(subAdmin.status, 200);
+
+    // User submits feedback opting in to reply notification
+    const fb = await srv.request("/api/feedback", {
+      guestId: "guest_bidir_0001",
+      nickname: "测试用户",
+      category: "bug",
+      content: "计时器偶发重叠",
+      replySubscribe: true,
+      replyWxCode: "user-code-99",
+    });
+    assert.equal(fb.status, 200);
+    assert.equal(fb.data.notified.sent, 1);
+    assert.equal(fb.data.feedback.userNotify.subscribed, true);
+    assert.equal(fb.data.feedback.userNotify.openid, undefined, "must never leak raw openid");
+
+    const sendCallsAfterSubmit = wechatCalls.filter((c) => c.path === "/cgi-bin/message/subscribe/send");
+    assert.equal(sendCallsAfterSubmit.length, 1);
+    assert.equal(sendCallsAfterSubmit[0].body.touser, "openid-admin-code-1");
+    assert.equal(sendCallsAfterSubmit[0].body.data.thing8.value, "点击卡片查看反馈详情");
+
+    // Admin handles feedback -> automatically notifies user
+    const replyRes = await srv.request(
+      "/admin/api/feedback/update",
+      { feedbackId: fb.data.feedback.id, status: "replied", replyText: "已修复并发布新版本" },
+      { Cookie: cookie },
+    );
+    assert.equal(replyRes.status, 200);
+    assert.ok(replyRes.data.feedback.userNotify.notifiedAt, "user should be marked notified");
+    assert.equal(replyRes.data.feedback.userNotify.openid, undefined, "admin view must never leak raw openid");
+
+    const sendCallsAfterReply = wechatCalls.filter((c) => c.path === "/cgi-bin/message/subscribe/send");
+    assert.equal(sendCallsAfterReply.length, 2);
+    assert.equal(sendCallsAfterReply[1].body.touser, "openid-user-code-99");
+    assert.equal(sendCallsAfterReply[1].body.page, "pages/feedback/feedback?tab=mine");
+    assert.equal(sendCallsAfterReply[1].body.data.thing2.value, "卷卷小榜团队");
+    assert.equal(sendCallsAfterReply[1].body.data.thing3.value, "已修复并发布新版本");
+    assert.equal(sendCallsAfterReply[1].body.data.thing5.value, "已回复");
+    assert.equal(sendCallsAfterReply[1].body.data.thing8.value, "点击查看处理详情");
+
+    // Second admin edit must NOT double-send one-time subscribe notification
+    await srv.request(
+      "/admin/api/feedback/update",
+      { feedbackId: fb.data.feedback.id, status: "closed", replyText: "已修复并关闭" },
+      { Cookie: cookie },
+    );
+    assert.equal(wechatCalls.filter((c) => c.path === "/cgi-bin/message/subscribe/send").length, 2);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("DingTalk custom robot webhook validates host (SSRF guard), signs HMAC-SHA256, masks secrets and pushes unlimited alerts", async () => {
+  assert.throws(() => validateDingtalkWebhook("http://127.0.0.1/robot/send?access_token=abcdefghijklmnop"), (e) => e.statusCode === 400);
+  assert.throws(() => validateDingtalkWebhook("https://evil.example.com/robot/send?access_token=abcdefghijklmnop"), (e) => e.statusCode === 400);
+  assert.throws(() => validateDingtalkWebhook("https://oapi.dingtalk.com/robot/send?access_token=short"), (e) => e.statusCode === 400);
+  const cleanUrl = validateDingtalkWebhook("https://oapi.dingtalk.com/robot/send?access_token=abcdef1234567890abcd&timestamp=1&sign=old");
+  assert.equal(cleanUrl, "https://oapi.dingtalk.com/robot/send?access_token=abcdef1234567890abcd");
+
+  const signed = new URL(signDingtalkWebhookUrl(cleanUrl, "SECtestsecret123", 1700000000000));
+  assert.equal(signed.searchParams.get("timestamp"), "1700000000000");
+  assert.ok(signed.searchParams.get("sign")?.length > 20);
+
+  const md = buildDingtalkFeedbackMessage(
+    {
+      category: "bug",
+      nickname: "卷友甲",
+      contact: "wx123",
+      content: "测试钉钉提醒",
+      images: [{ url: "https://rollie-rank-oss.swimmingliu.cn/feedback/demo-1.jpg", alt: "反馈截图 1" }],
+      createdAt: Date.UTC(2026, 10, 29, 7, 0),
+    },
+    { env: { ROLLIERANK_ENVIRONMENT: "test" } },
+  );
+  assert.equal(md.msgtype, "markdown");
+  assert.match(md.markdown.title, /卷卷小榜/);
+  assert.match(md.markdown.text, /测试钉钉提醒/);
+  assert.match(md.markdown.text, /!\[反馈截图 1\]\(https:\/\/rollie-rank-oss\.swimmingliu\.cn\/feedback\/demo-1\.jpg\)/);
+
+  const dingtalkCalls = [];
+  const mockFetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    dingtalkCalls.push({ url: u, body: init.body ? JSON.parse(init.body) : null });
+    if (u.hostname === "oapi.dingtalk.com") {
+      return new Response(JSON.stringify({ errcode: 0, errmsg: "ok" }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  const srv = await startFeedbackServer({ feedbackOptions: { fetchImpl: mockFetch } });
+  try {
+    const setup = await srv.request("/admin/api/setup", {
+      username: "admin",
+      password: "Password123!",
+      confirmPassword: "Password123!",
+    });
+    const cookie = setup.headers.get("set-cookie").split(";")[0];
+
+    const save = await srv.request(
+      "/admin/api/feedback/notify-settings",
+      {
+        enabled: true,
+        dingtalkEnabled: true,
+        dingtalkWebhook: "https://oapi.dingtalk.com/robot/send?access_token=abcdef1234567890abcd",
+        dingtalkSecret: "SECmysecret999",
+      },
+      { Cookie: cookie },
+    );
+    assert.equal(save.status, 200);
+    assert.equal(save.data.notify.dingtalkReady, true);
+    assert.equal(save.data.notify.dingtalkSecretConfigured, true);
+    assert.equal(save.data.notify.dingtalkWebhook, undefined, "must never leak full webhook token");
+    assert.equal(save.data.notify.dingtalkSecret, undefined, "must never leak signing secret");
+    assert.ok(save.data.notify.dingtalkWebhookMask.includes("abcdef…abcd"));
+
+    // Test DingTalk channel directly
+    const testRes = await srv.request("/admin/api/feedback/notify-test", { channel: "dingtalk" }, { Cookie: cookie });
+    assert.equal(testRes.status, 200);
+    assert.equal(testRes.data.sent, 1);
+
+    // Real feedback submission with screenshot pushes image Markdown + signed media URL to DingTalk
+    const fb = await srv.request("/api/feedback", {
+      guestId: "guest_dingtalk_001",
+      nickname: "钉钉测试用户",
+      category: "suggestion",
+      content: "省考岗位很好用",
+      images: [{ dataUri: pngUri(), alt: "反馈截图 1" }],
+    });
+    assert.equal(fb.status, 200);
+    assert.equal(fb.data.notified.sent, 1);
+    assert.equal(dingtalkCalls.length, 2);
+    assert.ok(dingtalkCalls[1].url.searchParams.get("sign"));
+    assert.match(dingtalkCalls[1].body.markdown.text, /省考岗位很好用/);
+    const imgMatch = dingtalkCalls[1].body.markdown.text.match(/!\[反馈截图 1\]\((https?:\/\/[^\s)]+)\)/);
+    assert.ok(imgMatch, "DingTalk markdown must include inline image link");
+    const mediaPath = new URL(imgMatch[1]).pathname + new URL(imgMatch[1]).search;
+    const mediaOk = await fetch(`${srv.baseUrl}${mediaPath}`);
+    assert.equal(mediaOk.status, 200);
+    assert.equal(mediaOk.headers.get("content-type"), "image/png");
+    const mediaBad = await fetch(`${srv.baseUrl}${new URL(imgMatch[1]).pathname}?sig=${"0".repeat(32)}`);
+    assert.equal(mediaBad.status, 403);
+  } finally {
+    await srv.close();
   }
 });

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { defaultNickname, wechatProfilesByGuest } from "./wechat-profile.mjs";
 import { createQiniuStorage, readQiniuConfig } from "./qiniu-oss.mjs";
 import { linkedGuestIds, resolveRequestAccount } from "./account-identity.mjs";
@@ -43,6 +43,7 @@ export const DEFAULT_FIELD_MAP = Object.freeze({
   contentKey: "thing2",
   timeKey: "time3",
   userKey: "thing4",
+  remarkKey: "",
 });
 
 const fault = (statusCode, message) => Object.assign(new Error(message), { statusCode });
@@ -132,6 +133,136 @@ function maskOpenId(openid) {
   return `${value.slice(0, 5)}…${value.slice(-4)}`;
 }
 
+export function validateDingtalkWebhook(raw) {
+  if (raw == null || raw === "") return "";
+  if (typeof raw !== "string") throw fault(400, "钉钉 Webhook 地址格式无效。");
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.length > 512 || INVALID_CONTROLS_RE.test(trimmed)) {
+    throw fault(400, "钉钉 Webhook 地址过长或包含非法字符。");
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw fault(400, "请填写完整的钉钉机器人 Webhook 地址。");
+  }
+  if (parsed.protocol !== "https:" || parsed.hostname !== "oapi.dingtalk.com" || parsed.pathname !== "/robot/send" || parsed.username || parsed.password) {
+    throw fault(400, "仅支持钉钉官方机器人地址（https://oapi.dingtalk.com/robot/send?access_token=...）。");
+  }
+  const token = (parsed.searchParams.get("access_token") || "").trim();
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
+    throw fault(400, "钉钉 Webhook 缺少有效的 access_token。");
+  }
+  return `https://oapi.dingtalk.com/robot/send?access_token=${encodeURIComponent(token)}`;
+}
+
+function maskDingtalkWebhook(webhook) {
+  if (!webhook) return "";
+  try {
+    const parsed = new URL(webhook);
+    const token = parsed.searchParams.get("access_token") || "";
+    const masked = token.length > 10 ? `${token.slice(0, 6)}…${token.slice(-4)}` : "***";
+    return `https://oapi.dingtalk.com/robot/send?access_token=${masked}`;
+  } catch {
+    return "";
+  }
+}
+
+export function signDingtalkWebhookUrl(webhook, secret, timestamp = Date.now()) {
+  const url = new URL(webhook);
+  if (secret) {
+    const ts = String(timestamp);
+    const sign = createHmac("sha256", secret).update(`${ts}\n${secret}`).digest("base64");
+    url.searchParams.set("timestamp", ts);
+    url.searchParams.set("sign", sign);
+  }
+  return url.toString();
+}
+
+export function resolvePublicBaseUrl(env = process.env, explicit = "") {
+  const raw = String(explicit || env?.ROLLIERANK_PUBLIC_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed.origin + parsed.pathname.replace(/\/+$/, "");
+      }
+    } catch {
+      // 回退到默认域名
+    }
+  }
+  return env?.ROLLIERANK_ENVIRONMENT === "test"
+    ? "https://rollie-rank-test.swimmingliu.cn"
+    : "https://rollie-rank.swimmingliu.cn";
+}
+
+export function signFeedbackMedia(secret, feedbackId, index) {
+  return createHmac("sha256", String(secret || ""))
+    .update(`fb-media:${feedbackId}:${index}`)
+    .digest("hex")
+    .slice(0, 32);
+}
+
+export function resolveFeedbackImageUrls(item, { env = process.env, publicBaseUrl = "", mediaSecret = "" } = {}) {
+  const images = Array.isArray(item?.images) ? item.images : [];
+  if (!images.length) return [];
+  const baseUrl = resolvePublicBaseUrl(env, publicBaseUrl);
+  const urls = [];
+  for (let i = 0; i < images.length; i += 1) {
+    const img = images[i];
+    if (typeof img?.url === "string" && /^https?:\/\//i.test(img.url.trim())) {
+      urls.push({ url: img.url.trim(), alt: img.alt || `反馈截图 ${i + 1}` });
+    } else if (typeof img?.dataUri === "string" && img.dataUri.startsWith("data:image/") && item?.id && mediaSecret && baseUrl) {
+      const sig = signFeedbackMedia(mediaSecret, item.id, i);
+      urls.push({
+        url: `${baseUrl}/api/feedback/media/${encodeURIComponent(item.id)}/${i}?sig=${sig}`,
+        alt: img.alt || `反馈截图 ${i + 1}`,
+      });
+    }
+  }
+  return urls;
+}
+
+export function buildDingtalkFeedbackMessage(item, { env = process.env, isTest = false, publicBaseUrl = "", mediaSecret = "", imageUrls } = {}) {
+  const envTag = env?.ROLLIERANK_ENVIRONMENT === "test" ? "测试站" : "正式站";
+  const categoryLabel = FEEDBACK_CATEGORIES[item.category] || "用户反馈";
+  const title = isTest
+    ? `【卷卷小榜·${envTag}】钉钉反馈提醒测试`
+    : `【卷卷小榜·${envTag}】新${categoryLabel}`;
+  const safeInline = (text) => String(text ?? "").replace(/\r\n?|\n/g, " ").trim();
+  const safeBody = (text) => String(text ?? "").replace(/\r\n?/g, "\n").trim().replace(/\n/g, "  \n");
+  const pics = Array.isArray(imageUrls)
+    ? imageUrls
+    : resolveFeedbackImageUrls(item, { env, publicBaseUrl, mediaSecret });
+  // 钉钉 Markdown 单个换行在引用块内会折叠成同一行，元数据改用无序列表保证逐行清晰展示。
+  const metaLines = [
+    `- **类型**：${categoryLabel}`,
+    `- **提交人**：${safeInline(item.nickname || "卷友")}`,
+    ...(item.contact ? [`- **联系方式**：${safeInline(item.contact)}`] : []),
+    `- **时间**：${formatShanghaiTime(item.createdAt || Date.now())}`,
+    ...(item.images?.length ? [`- **附图**：${item.images.length} 张`] : []),
+  ];
+  const sections = [
+    `### ${title}`,
+    metaLines.join("\n"),
+    "---",
+    `**反馈内容**  \n${safeBody(item.content || "用户提交了新反馈")}`,
+  ];
+  for (let i = 0; i < pics.length; i += 1) {
+    const pic = pics[i];
+    const alt = safeInline(pic.alt || `反馈截图 ${i + 1}`).replace(/[\[\]()]/g, "");
+    sections.push(`![${alt}](${pic.url})`);
+  }
+  return {
+    msgtype: "markdown",
+    markdown: {
+      title,
+      text: sections.join("\n\n"),
+    },
+  };
+}
+
 function defaultNotifyConfig(env = process.env) {
   const defaultState = MINIPROGRAM_STATES.has(env.ROLLIERANK_WECHAT_SUBSCRIBE_STATE?.trim())
     ? env.ROLLIERANK_WECHAT_SUBSCRIBE_STATE.trim()
@@ -144,8 +275,26 @@ function defaultNotifyConfig(env = process.env) {
     miniprogramState: defaultState,
     page: "pages/admin/admin",
     fieldMap: { ...DEFAULT_FIELD_MAP },
+    replyNotifyEnabled: true,
+    replyTemplateId: env.ROLLIERANK_WECHAT_FEEDBACK_REPLY_TEMPLATE_ID?.trim() || "",
+    replyPage: "pages/feedback/feedback?tab=mine",
+    replyFieldMap: null,
+    dingtalkEnabled: true,
+    dingtalkWebhook: env.ROLLIERANK_DINGTALK_WEBHOOK?.trim() || "",
+    dingtalkSecret: env.ROLLIERANK_DINGTALK_SECRET?.trim() || "",
     subscribers: [],
     logs: [],
+  };
+}
+
+function normalizeFieldMap(rawMap, fallback) {
+  const src = rawMap && typeof rawMap === "object" && !Array.isArray(rawMap) ? rawMap : {};
+  return {
+    categoryKey: typeof src.categoryKey === "string" ? src.categoryKey : (fallback?.categoryKey ?? ""),
+    contentKey: typeof src.contentKey === "string" ? src.contentKey : (fallback?.contentKey ?? ""),
+    timeKey: typeof src.timeKey === "string" ? src.timeKey : (fallback?.timeKey ?? ""),
+    userKey: typeof src.userKey === "string" ? src.userKey : (fallback?.userKey ?? ""),
+    remarkKey: typeof src.remarkKey === "string" ? src.remarkKey : (fallback?.remarkKey ?? ""),
   };
 }
 
@@ -153,12 +302,13 @@ function readFeedbackData(store, env = process.env) {
   const defaults = defaultNotifyConfig(env);
   const raw = store?.features?.feedback;
   const rawNotify = raw?.notify ?? {};
-  const fieldMap = {
-    categoryKey: typeof rawNotify.fieldMap?.categoryKey === "string" ? rawNotify.fieldMap.categoryKey : defaults.fieldMap.categoryKey,
-    contentKey: typeof rawNotify.fieldMap?.contentKey === "string" ? rawNotify.fieldMap.contentKey : defaults.fieldMap.contentKey,
-    timeKey: typeof rawNotify.fieldMap?.timeKey === "string" ? rawNotify.fieldMap.timeKey : defaults.fieldMap.timeKey,
-    userKey: typeof rawNotify.fieldMap?.userKey === "string" ? rawNotify.fieldMap.userKey : defaults.fieldMap.userKey,
-  };
+  const fieldMap = normalizeFieldMap(rawNotify.fieldMap, defaults.fieldMap);
+  const replyTemplateId = (typeof rawNotify.replyTemplateId === "string" && rawNotify.replyTemplateId.trim())
+    ? rawNotify.replyTemplateId.trim()
+    : defaults.replyTemplateId;
+  const replyFieldMap = rawNotify.replyFieldMap && typeof rawNotify.replyFieldMap === "object" && !Array.isArray(rawNotify.replyFieldMap)
+    ? normalizeFieldMap(rawNotify.replyFieldMap, { categoryKey: "", contentKey: "", timeKey: "", userKey: "", remarkKey: "" })
+    : null;
   return {
     items: Array.isArray(raw?.items) ? raw.items : [],
     notify: {
@@ -173,6 +323,19 @@ function readFeedbackData(store, env = process.env) {
         ? rawNotify.page.trim()
         : defaults.page,
       fieldMap,
+      replyNotifyEnabled: rawNotify.replyNotifyEnabled !== false,
+      replyTemplateId,
+      replyPage: (typeof rawNotify.replyPage === "string" && rawNotify.replyPage.trim())
+        ? rawNotify.replyPage.trim()
+        : defaults.replyPage,
+      replyFieldMap,
+      dingtalkEnabled: rawNotify.dingtalkEnabled !== false,
+      dingtalkWebhook: (typeof rawNotify.dingtalkWebhook === "string" && rawNotify.dingtalkWebhook.trim())
+        ? rawNotify.dingtalkWebhook.trim()
+        : defaults.dingtalkWebhook,
+      dingtalkSecret: (typeof rawNotify.dingtalkSecret === "string" && rawNotify.dingtalkSecret.trim())
+        ? rawNotify.dingtalkSecret.trim()
+        : defaults.dingtalkSecret,
       subscribers: Array.isArray(rawNotify.subscribers) ? rawNotify.subscribers : [],
       logs: Array.isArray(rawNotify.logs) ? rawNotify.logs : [],
     },
@@ -190,6 +353,10 @@ function writableFeedbackData(store, env = process.env) {
       miniprogramState: defaults.miniprogramState,
       page: defaults.page,
       fieldMap: { ...defaults.fieldMap },
+      replyNotifyEnabled: defaults.replyNotifyEnabled,
+      replyTemplateId: "",
+      replyPage: defaults.replyPage,
+      replyFieldMap: null,
       subscribers: [],
       logs: [],
     },
@@ -201,10 +368,20 @@ function writableFeedbackData(store, env = process.env) {
     miniprogramState: defaults.miniprogramState,
     page: defaults.page,
     fieldMap: { ...defaults.fieldMap },
+    replyNotifyEnabled: defaults.replyNotifyEnabled,
+    replyTemplateId: "",
+    replyPage: defaults.replyPage,
+    replyFieldMap: null,
     subscribers: [],
     logs: [],
   };
   data.notify.fieldMap ??= { ...defaults.fieldMap };
+  if (data.notify.replyNotifyEnabled === undefined) data.notify.replyNotifyEnabled = defaults.replyNotifyEnabled;
+  if (data.notify.replyTemplateId === undefined) data.notify.replyTemplateId = "";
+  if (data.notify.replyPage === undefined) data.notify.replyPage = defaults.replyPage;
+  if (data.notify.dingtalkEnabled === undefined) data.notify.dingtalkEnabled = defaults.dingtalkEnabled;
+  if (data.notify.dingtalkWebhook === undefined) data.notify.dingtalkWebhook = "";
+  if (data.notify.dingtalkSecret === undefined) data.notify.dingtalkSecret = "";
   data.notify.subscribers ??= [];
   data.notify.logs ??= [];
   return data;
@@ -241,7 +418,7 @@ export function formatSubscribeFieldValue(key, rawValue, timestamp = Date.now())
   return fallback.length > 32 ? `${fallback.slice(0, 31)}…` : fallback;
 }
 
-export function buildSubscribeMessageData(fieldMap, item) {
+export function buildSubscribeMessageData(fieldMap, item, { remark = "点击卡片查看反馈详情" } = {}) {
   const data = {};
   const categoryLabel = FEEDBACK_CATEGORIES[item.category] || "用户反馈";
   const entries = [
@@ -249,6 +426,7 @@ export function buildSubscribeMessageData(fieldMap, item) {
     [fieldMap?.contentKey, item.content],
     [fieldMap?.timeKey, ""],
     [fieldMap?.userKey, item.nickname || "卷友"],
+    [fieldMap?.remarkKey, remark],
   ];
   for (const [rawKey, rawVal] of entries) {
     const key = typeof rawKey === "string" ? rawKey.trim() : "";
@@ -256,6 +434,45 @@ export function buildSubscribeMessageData(fieldMap, item) {
     data[key] = { value: formatSubscribeFieldValue(key, rawVal, item.createdAt) };
   }
   return data;
+}
+
+export function buildReplySubscribeMessageData(fieldMap, item) {
+  const data = {};
+  const statusLabel = FEEDBACK_STATUSES[item.status] || "已回复";
+  const replyText = item.reply?.text || "您的反馈已处理完成，感谢支持";
+  const timestamp = item.reply?.repliedAt || item.updatedAt || Date.now();
+  const entries = [
+    [fieldMap?.categoryKey, statusLabel],
+    [fieldMap?.contentKey, replyText],
+    [fieldMap?.timeKey, ""],
+    [fieldMap?.userKey, "卷卷小榜团队"],
+    [fieldMap?.remarkKey, "点击查看处理详情"],
+  ];
+  for (const [rawKey, rawVal] of entries) {
+    const key = typeof rawKey === "string" ? rawKey.trim() : "";
+    if (!key || !TEMPLATE_KEY_RE.test(key)) continue;
+    data[key] = { value: formatSubscribeFieldValue(key, rawVal, timestamp) };
+  }
+  return data;
+}
+
+function publicUserNotifyView(userNotify) {
+  if (!userNotify || !userNotify.openid) return null;
+  return {
+    subscribed: true,
+    notifiedAt: userNotify.notifiedAt || null,
+  };
+}
+
+function adminUserNotifyView(userNotify) {
+  if (!userNotify || !userNotify.openid) return null;
+  return {
+    subscribed: true,
+    openidMask: userNotify.openidMask || maskOpenId(userNotify.openid),
+    subscribedAt: userNotify.subscribedAt || null,
+    notifiedAt: userNotify.notifiedAt || null,
+    lastError: userNotify.lastError || "",
+  };
 }
 
 function publicFeedbackView(item) {
@@ -273,6 +490,7 @@ function publicFeedbackView(item) {
     status: item.status,
     statusLabel: FEEDBACK_STATUSES[item.status] || "待处理",
     reply: item.reply ? { text: item.reply.text, repliedAt: item.reply.repliedAt } : null,
+    userNotify: publicUserNotifyView(item.userNotify),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   };
@@ -286,6 +504,7 @@ function adminFeedbackView(item) {
     clientMeta: item.clientMeta || { platform: "miniprogram", envVersion: "", appVersion: "", page: "" },
     reply: item.reply ? { text: item.reply.text, operator: item.reply.operator || "admin", repliedAt: item.reply.repliedAt } : null,
     notifySummary: item.notifySummary || null,
+    userNotify: adminUserNotifyView(item.userNotify),
   };
 }
 
@@ -318,12 +537,31 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
   fetchImpl = globalThis.fetch,
   exchangeOpenId,
   oss,
+  publicBaseUrl = "",
   now = () => Date.now(),
 } = {}) {
   const appId = env.ROLLIERANK_WECHAT_APP_ID?.trim() || "";
   const secret = env.ROLLIERANK_WECHAT_APP_SECRET?.trim() || "";
   const wechatReady = Boolean(appId && secret);
   const imageStorage = oss ?? createQiniuStorage({ config: readQiniuConfig(env), fetchImpl });
+  function readMediaSecret(store) {
+    return (
+      env.ROLLIERANK_FEEDBACK_MEDIA_SECRET?.trim() ||
+      env.ROLLIERANK_WECHAT_APP_SECRET?.trim() ||
+      env.ROLLIERANK_REVIEW_TOKEN?.trim() ||
+      store?.features?.feedback?.notify?.mediaSecret ||
+      ""
+    );
+  }
+  async function ensureMediaSecret(store) {
+    const existing = readMediaSecret(store);
+    if (existing) return existing;
+    return await mutateCatalog((currentStore) => {
+      const data = writableFeedbackData(currentStore, env);
+      data.notify.mediaSecret ||= randomBytes(32).toString("hex");
+      return data.notify.mediaSecret;
+    });
+  }
   async function purgeOssKeys(keys) {
     if (!keys.length || typeof imageStorage.deleteObject !== "function") return;
     await Promise.allSettled(keys.map((key) => imageStorage.deleteObject(key)));
@@ -419,8 +657,21 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     return result;
   }
 
+  function effectiveReplyConfig(notify) {
+    const templateId = notify.replyTemplateId || notify.templateId || "";
+    const hasCustomReplyMap = Boolean(notify.replyTemplateId && notify.replyFieldMap && Object.values(notify.replyFieldMap).some(Boolean));
+    const fieldMap = hasCustomReplyMap ? notify.replyFieldMap : notify.fieldMap;
+    return {
+      enabled: Boolean(notify.enabled && notify.replyNotifyEnabled && wechatReady && templateId),
+      templateId,
+      page: notify.replyPage || "pages/feedback/feedback?tab=mine",
+      fieldMap,
+    };
+  }
+
   function buildNotifyView(store) {
     const { notify } = readFeedbackData(store, env);
+    const replyCfg = effectiveReplyConfig(notify);
     const totalQuota = notify.subscribers.reduce((sum, s) => sum + (Number(s.quota) || 0), 0);
     return {
       enabled: notify.enabled,
@@ -430,6 +681,17 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
       miniprogramState: notify.miniprogramState,
       page: notify.page,
       fieldMap: notify.fieldMap,
+      replyNotifyEnabled: notify.replyNotifyEnabled,
+      replyTemplateId: notify.replyTemplateId,
+      effectiveReplyTemplateId: replyCfg.templateId,
+      replyNotifyReady: replyCfg.enabled,
+      replyPage: notify.replyPage,
+      replyFieldMap: notify.replyFieldMap,
+      dingtalkEnabled: notify.dingtalkEnabled,
+      dingtalkConfigured: Boolean(notify.dingtalkWebhook),
+      dingtalkWebhookMask: maskDingtalkWebhook(notify.dingtalkWebhook),
+      dingtalkSecretConfigured: Boolean(notify.dingtalkSecret),
+      dingtalkReady: Boolean(notify.enabled && notify.dingtalkEnabled && notify.dingtalkWebhook),
       subscriberCount: notify.subscribers.length,
       totalQuota,
       subscribers: notify.subscribers.map((s) => ({
@@ -464,69 +726,130 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     });
   }
 
-  async function dispatchNotifications({ feedbackItem, isTest = false, targetSubscriberId = "" }) {
+  async function sendOneDingtalkMessage({ webhook, secret, feedbackItem, isTest = false, mediaSecret = "" }) {
+    const signedUrl = signDingtalkWebhookUrl(webhook, secret, now());
+    const payload = buildDingtalkFeedbackMessage(feedbackItem, { env, isTest, publicBaseUrl, mediaSecret });
+    const response = await fetchImpl(signedUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  }
+
+  async function dispatchNotifications({ feedbackItem, isTest = false, targetSubscriberId = "", channel = "all" }) {
     const store = readCatalog();
     const { notify } = readFeedbackData(store, env);
-    let skippedReason = "";
     if (!isTest && !notify.enabled) {
-      skippedReason = "提醒已关闭";
-    } else if (!notify.templateId) {
-      skippedReason = "未配置微信订阅消息模板 ID";
-    } else if (!wechatReady) {
-      skippedReason = "未配置小程序 AppID / AppSecret";
+      const skippedReason = "提醒已关闭";
+      await recordSkipSummary(feedbackItem, skippedReason);
+      return { attempted: 0, sent: 0, failed: 0, skippedReason };
     }
-    if (skippedReason) {
+
+    const wantDingtalk = !targetSubscriberId && (channel === "all" || channel === "dingtalk");
+    const wantWechat = channel === "all" || channel === "wechat";
+    const canDingtalk = Boolean(wantDingtalk && (isTest || notify.dingtalkEnabled) && notify.dingtalkWebhook);
+    const candidates = wantWechat && notify.templateId && wechatReady
+      ? notify.subscribers.filter((sub) => {
+          if (!sub?.openid) return false;
+          if (targetSubscriberId) return sub.id === targetSubscriberId;
+          return (Number(sub.quota) || 0) > 0;
+        })
+      : [];
+
+    if (!canDingtalk && !candidates.length) {
+      let skippedReason = "当前未配置钉钉机器人且无可用微信订阅管理员";
+      if (channel === "dingtalk") {
+        skippedReason = "未配置钉钉机器人 Webhook 地址";
+      } else if (targetSubscriberId) {
+        skippedReason = "找不到目标订阅管理员";
+      } else if (!notify.templateId && !notify.dingtalkWebhook) {
+        skippedReason = "未配置钉钉 Webhook 或微信订阅消息模板 ID";
+      } else if (!wechatReady && !notify.dingtalkWebhook) {
+        skippedReason = "未配置小程序 AppID / AppSecret";
+      } else if (!notify.dingtalkWebhook) {
+        skippedReason = "当前没有可用订阅次数的管理员";
+      }
       if (!isTest) await recordSkipSummary(feedbackItem, skippedReason);
       return { attempted: 0, sent: 0, failed: 0, skippedReason };
     }
-    const candidates = notify.subscribers.filter((sub) => {
-      if (!sub?.openid) return false;
-      if (targetSubscriberId) return sub.id === targetSubscriberId;
-      return (Number(sub.quota) || 0) > 0;
-    });
-    if (!candidates.length) {
-      skippedReason = targetSubscriberId ? "找不到目标订阅管理员" : "当前没有可用订阅次数的管理员";
-      if (!isTest) await recordSkipSummary(feedbackItem, skippedReason);
-      return {
-        attempted: 0,
-        sent: 0,
-        failed: 0,
-        skippedReason,
-      };
-    }
-
-    const page = notify.page || "pages/admin/admin";
-    const payloadData = buildSubscribeMessageData(notify.fieldMap, feedbackItem);
 
     const results = [];
-    for (const sub of candidates) {
+    if (canDingtalk) {
       const sentAt = now();
+      const needsMediaSign = (feedbackItem?.images || []).some((img) => !img?.url && img?.dataUri);
+      const mediaSecret = needsMediaSign ? await ensureMediaSecret(store) : readMediaSecret(store);
       try {
-        const res = await sendOneSubscribeMessage({
-          openid: sub.openid,
-          templateId: notify.templateId,
-          page,
-          miniprogramState: notify.miniprogramState,
-          data: payloadData,
+        const res = await sendOneDingtalkMessage({
+          webhook: notify.dingtalkWebhook,
+          secret: notify.dingtalkSecret,
+          feedbackItem,
+          isTest,
+          mediaSecret,
         });
         const errcode = Number(res?.errcode ?? -1);
         const ok = errcode === 0;
-        let errmsg = ok ? "ok" : String(res?.errmsg || `微信返回错误(${errcode})`);
-        if (errcode === 43101) {
-          errmsg = "订阅次数已用完或管理员拒绝接收，请在小程序后台重新订阅";
-        } else if (errcode === 47003) {
-          errmsg = "模板字段格式不匹配，请检查后台模板字段映射";
+        let errmsg = ok ? "ok" : String(res?.errmsg || `钉钉返回错误(${errcode})`);
+        if (errcode === 310000) {
+          errmsg = "钉钉安全校验未通过，请核对加签密钥（SEC…）或关键词包含「卷卷小榜」";
         }
-        results.push({ subscriberId: sub.id, subscriberLabel: sub.label || maskOpenId(sub.openid), ok, errcode, errmsg, sentAt });
-      } catch (error) {
         results.push({
-          subscriberId: sub.id,
-          subscriberLabel: sub.label || maskOpenId(sub.openid),
-          ok: false,
-          errcode: -1,
-          errmsg: error?.message || "微信推送请求失败",
+          channel: "dingtalk",
+          subscriberId: "dingtalk-bot",
+          subscriberLabel: "钉钉群机器人",
+          ok,
+          errcode,
+          errmsg,
           sentAt,
         });
+      } catch (error) {
+        results.push({
+          channel: "dingtalk",
+          subscriberId: "dingtalk-bot",
+          subscriberLabel: "钉钉群机器人",
+          ok: false,
+          errcode: -1,
+          errmsg: error?.message || "钉钉推送请求失败",
+          sentAt,
+        });
+      }
+    }
+
+    if (candidates.length) {
+      const page = notify.page || "pages/admin/admin";
+      const payloadData = buildSubscribeMessageData(notify.fieldMap, feedbackItem);
+      for (const sub of candidates) {
+        const sentAt = now();
+        try {
+          const res = await sendOneSubscribeMessage({
+            openid: sub.openid,
+            templateId: notify.templateId,
+            page,
+            miniprogramState: notify.miniprogramState,
+            data: payloadData,
+          });
+          const errcode = Number(res?.errcode ?? -1);
+          const ok = errcode === 0;
+          let errmsg = ok ? "ok" : String(res?.errmsg || `微信返回错误(${errcode})`);
+          if (errcode === 43101) {
+            errmsg = "订阅次数已用完或管理员拒绝接收，请在小程序后台重新订阅";
+          } else if (errcode === 47003) {
+            errmsg = "模板字段格式不匹配，请检查后台模板字段映射";
+          }
+          results.push({ channel: "wechat", subscriberId: sub.id, subscriberLabel: sub.label || maskOpenId(sub.openid), ok, errcode, errmsg, sentAt });
+        } catch (error) {
+          results.push({
+            channel: "wechat",
+            subscriberId: sub.id,
+            subscriberLabel: sub.label || maskOpenId(sub.openid),
+            ok: false,
+            errcode: -1,
+            errmsg: error?.message || "微信推送请求失败",
+            sentAt,
+          });
+        }
       }
     }
 
@@ -537,20 +860,23 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     await mutateCatalog((currentStore) => {
       const data = writableFeedbackData(currentStore, env);
       for (const res of results) {
-        const sub = data.notify.subscribers.find((item) => item.id === res.subscriberId);
-        if (sub) {
-          if (res.ok) {
-            sub.quota = Math.max(0, (Number(sub.quota) || 0) - 1);
-            sub.totalSent = (Number(sub.totalSent) || 0) + 1;
-            sub.lastNotifiedAt = res.sentAt;
-            sub.lastError = "";
-          } else {
-            if (res.errcode === 43101) sub.quota = 0;
-            sub.lastError = res.errmsg;
+        if (res.channel === "wechat") {
+          const sub = data.notify.subscribers.find((item) => item.id === res.subscriberId);
+          if (sub) {
+            if (res.ok) {
+              sub.quota = Math.max(0, (Number(sub.quota) || 0) - 1);
+              sub.totalSent = (Number(sub.totalSent) || 0) + 1;
+              sub.lastNotifiedAt = res.sentAt;
+              sub.lastError = "";
+            } else {
+              if (res.errcode === 43101) sub.quota = 0;
+              sub.lastError = res.errmsg;
+            }
           }
         }
         data.notify.logs.unshift({
           id: randomUUID(),
+          channel: res.channel,
           feedbackId: isTest ? "test" : (feedbackItem?.id || ""),
           subscriberId: res.subscriberId,
           subscriberLabel: res.subscriberLabel,
@@ -615,6 +941,71 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     };
   }
 
+  async function dispatchUserReplyNotification(feedbackItem) {
+    const store = readCatalog();
+    const { notify } = readFeedbackData(store, env);
+    const replyCfg = effectiveReplyConfig(notify);
+    const userNotify = feedbackItem?.userNotify;
+    if (!userNotify?.openid || userNotify.notifiedAt || !replyCfg.enabled) {
+      return { attempted: 0, sent: 0, failed: 0 };
+    }
+    const templateId = userNotify.templateId || replyCfg.templateId;
+    if (!templateId) return { attempted: 0, sent: 0, failed: 0 };
+    const fieldMap = templateId === notify.replyTemplateId && notify.replyFieldMap && Object.values(notify.replyFieldMap).some(Boolean)
+      ? notify.replyFieldMap
+      : notify.fieldMap;
+    const payloadData = buildReplySubscribeMessageData(fieldMap, feedbackItem);
+    const sentAt = now();
+    let ok = false;
+    let errcode = -1;
+    let errmsg = "";
+    try {
+      const res = await sendOneSubscribeMessage({
+        openid: userNotify.openid,
+        templateId,
+        page: replyCfg.page,
+        miniprogramState: notify.miniprogramState,
+        data: payloadData,
+      });
+      errcode = Number(res?.errcode ?? -1);
+      ok = errcode === 0;
+      errmsg = ok ? "ok" : String(res?.errmsg || `微信返回错误(${errcode})`);
+      if (errcode === 43101) errmsg = "用户未授权或单次订阅已失效";
+      else if (errcode === 47003) errmsg = "回复通知模板字段格式不匹配";
+    } catch (error) {
+      errmsg = error?.message || "微信推送请求失败";
+    }
+
+    await mutateCatalog((currentStore) => {
+      const data = writableFeedbackData(currentStore, env);
+      const saved = data.items.find((entry) => entry.id === feedbackItem.id);
+      if (saved?.userNotify) {
+        if (ok) {
+          saved.userNotify.notifiedAt = sentAt;
+          saved.userNotify.lastError = "";
+        } else {
+          saved.userNotify.lastError = errmsg;
+        }
+      }
+      data.notify.logs.unshift({
+        id: randomUUID(),
+        direction: "user-reply",
+        feedbackId: feedbackItem.id,
+        subscriberId: `user:${feedbackItem.guestId}`,
+        subscriberLabel: `用户 · ${feedbackItem.nickname || "卷友"}`,
+        ok,
+        errcode,
+        errmsg,
+        createdAt: sentAt,
+      });
+      if (data.notify.logs.length > MAX_NOTIFY_LOGS) {
+        data.notify.logs.length = MAX_NOTIFY_LOGS;
+      }
+    });
+
+    return { attempted: 1, sent: ok ? 1 : 0, failed: ok ? 0 : 1, errcode, errmsg };
+  }
+
   async function updateFeedback({ feedbackId, status, replyText, operator = "admin" }) {
     const id = typeof feedbackId === "string" ? feedbackId.trim() : "";
     if (!id) throw fault(400, "缺少反馈编号。");
@@ -624,7 +1015,8 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     if (!nextStatus && cleanedReply) nextStatus = "replied";
     if (!nextStatus && !hasReply) throw fault(400, "请填写回复内容或选择新状态。");
 
-    return await mutateCatalog((store) => {
+    let updatedSnapshot = null;
+    await mutateCatalog((store) => {
       const data = writableFeedbackData(store, env);
       const item = data.items.find((entry) => entry.id === id);
       if (!item) throw fault(404, "找不到这条反馈。");
@@ -648,8 +1040,21 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
         operator,
         createdAt: timestamp,
       });
+      updatedSnapshot = structuredClone(item);
       return adminFeedbackView(item);
     });
+
+    const shouldNotifyUser = Boolean(
+      updatedSnapshot?.userNotify?.openid &&
+      !updatedSnapshot.userNotify.notifiedAt &&
+      (updatedSnapshot.status === "replied" || updatedSnapshot.status === "closed" || Boolean(cleanedReply))
+    );
+    if (shouldNotifyUser) {
+      await dispatchUserReplyNotification(updatedSnapshot).catch(() => {});
+      const latest = readFeedbackData(readCatalog(), env).items.find((entry) => entry.id === id);
+      if (latest) return adminFeedbackView(latest);
+    }
+    return adminFeedbackView(updatedSnapshot);
   }
 
   async function deleteFeedback({ feedbackId, operator = "admin" }) {
@@ -704,7 +1109,7 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
         throw fault(400, "模板字段映射格式无效。");
       }
       fieldMap = {};
-      for (const field of ["categoryKey", "contentKey", "timeKey", "userKey"]) {
+      for (const field of ["categoryKey", "contentKey", "timeKey", "userKey", "remarkKey"]) {
         const val = typeof input.fieldMap[field] === "string" ? input.fieldMap[field].trim() : "";
         if (val && !TEMPLATE_KEY_RE.test(val)) {
           throw fault(400, `模板字段名无效：${val}`);
@@ -715,6 +1120,54 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
         throw fault(400, "请至少保留一个微信订阅模板字段。");
       }
     }
+    const replyNotifyEnabled = input.replyNotifyEnabled !== undefined ? Boolean(input.replyNotifyEnabled) : undefined;
+    let replyTemplateId;
+    if (input.replyTemplateId !== undefined) {
+      const raw = typeof input.replyTemplateId === "string" ? input.replyTemplateId.trim() : "";
+      if (raw && !TEMPLATE_ID_RE.test(raw)) {
+        throw fault(400, "用户回复通知模板 ID 格式无效。");
+      }
+      replyTemplateId = raw;
+    }
+    let replyPage;
+    if (input.replyPage !== undefined) {
+      const raw = typeof input.replyPage === "string" ? input.replyPage.trim() : "";
+      if (raw.length > 160 || INVALID_CONTROLS_RE.test(raw)) throw fault(400, "回复通知跳转页面路径无效。");
+      replyPage = raw || "pages/feedback/feedback?tab=mine";
+    }
+    let replyFieldMap;
+    if (input.replyFieldMap !== undefined) {
+      if (input.replyFieldMap === null) {
+        replyFieldMap = null;
+      } else {
+        if (typeof input.replyFieldMap !== "object" || Array.isArray(input.replyFieldMap)) {
+          throw fault(400, "回复通知模板字段映射格式无效。");
+        }
+        replyFieldMap = {};
+        for (const field of ["categoryKey", "contentKey", "timeKey", "userKey", "remarkKey"]) {
+          const val = typeof input.replyFieldMap[field] === "string" ? input.replyFieldMap[field].trim() : "";
+          if (val && !TEMPLATE_KEY_RE.test(val)) {
+            throw fault(400, `回复通知模板字段名无效：${val}`);
+          }
+          replyFieldMap[field] = val;
+        }
+        if (!Object.values(replyFieldMap).some(Boolean)) replyFieldMap = null;
+      }
+    }
+
+    const dingtalkEnabled = input.dingtalkEnabled !== undefined ? Boolean(input.dingtalkEnabled) : undefined;
+    let dingtalkWebhook;
+    if (input.dingtalkWebhook !== undefined) {
+      dingtalkWebhook = validateDingtalkWebhook(input.dingtalkWebhook);
+    }
+    let dingtalkSecret;
+    if (input.clearDingtalkSecret === true) {
+      dingtalkSecret = "";
+    } else if (typeof input.dingtalkSecret === "string" && input.dingtalkSecret.trim()) {
+      const s = input.dingtalkSecret.trim();
+      if (s.length > 256 || INVALID_CONTROLS_RE.test(s)) throw fault(400, "钉钉加签密钥格式无效。");
+      dingtalkSecret = s;
+    }
 
     return await mutateCatalog((store) => {
       const data = writableFeedbackData(store, env);
@@ -723,6 +1176,13 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
       if (miniprogramState !== undefined) data.notify.miniprogramState = miniprogramState;
       if (page !== undefined) data.notify.page = page;
       if (fieldMap !== undefined) data.notify.fieldMap = fieldMap;
+      if (replyNotifyEnabled !== undefined) data.notify.replyNotifyEnabled = replyNotifyEnabled;
+      if (replyTemplateId !== undefined) data.notify.replyTemplateId = replyTemplateId;
+      if (replyPage !== undefined) data.notify.replyPage = replyPage;
+      if (replyFieldMap !== undefined) data.notify.replyFieldMap = replyFieldMap;
+      if (dingtalkEnabled !== undefined) data.notify.dingtalkEnabled = dingtalkEnabled;
+      if (dingtalkWebhook !== undefined) data.notify.dingtalkWebhook = dingtalkWebhook;
+      if (dingtalkSecret !== undefined) data.notify.dingtalkSecret = dingtalkSecret;
       store.audit ??= [];
       store.audit.unshift({
         id: randomUUID(),
@@ -806,7 +1266,7 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     });
   }
 
-  async function sendTestNotification({ subscriberId = "" } = {}) {
+  async function sendTestNotification({ subscriberId = "", channel = "all" } = {}) {
     const testItem = {
       id: "test",
       category: "suggestion",
@@ -818,10 +1278,54 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
       feedbackItem: testItem,
       isTest: true,
       targetSubscriberId: subscriberId,
+      channel: ["all", "dingtalk", "wechat"].includes(channel) ? channel : "all",
     });
   }
 
-  async function handle({ request, pathname, method, query, input, send }) {
+  async function handle({ request, response, pathname, method, query, input, send }) {
+    // 0. 签名反馈截图读取（供钉钉卡片展示未上传 OSS 的反馈附图）
+    if (method === "GET" && pathname.startsWith("/api/feedback/media/")) {
+      const rest = pathname.slice("/api/feedback/media/".length);
+      const parts = rest.split("/");
+      if (parts.length !== 2 || !GUEST_ID_RE.test(parts[0]) || !/^[0-9]$/.test(parts[1])) {
+        throw fault(404, "图片不存在。");
+      }
+      const feedbackId = parts[0];
+      const index = Number(parts[1]);
+      const sig = String(query?.get("sig") || "").trim();
+      const store = readCatalog();
+      const mediaSecret = readMediaSecret(store);
+      if (!mediaSecret || !/^[a-f0-9]{32}$/.test(sig)) {
+        throw fault(403, "图片访问凭证无效。");
+      }
+      const expected = signFeedbackMedia(mediaSecret, feedbackId, index);
+      if (!timingSafeEqual(Buffer.from(sig, "utf8"), Buffer.from(expected, "utf8"))) {
+        throw fault(403, "图片访问凭证无效。");
+      }
+      const data = readFeedbackData(store, env);
+      const item = data.items.find((entry) => entry.id === feedbackId);
+      const img = item?.images?.[index];
+      if (!img) throw fault(404, "图片不存在。");
+      if (typeof img.url === "string" && /^https?:\/\//i.test(img.url)) {
+        response.writeHead(302, { Location: img.url, "Cache-Control": "public, max-age=3600" });
+        response.end();
+        return true;
+      }
+      const match = typeof img.dataUri === "string"
+        ? /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(img.dataUri)
+        : null;
+      if (!match) throw fault(404, "图片数据不存在。");
+      const bytes = Buffer.from(match[2], "base64");
+      response.writeHead(200, {
+        "Content-Type": match[1],
+        "Content-Length": bytes.length,
+        "Cache-Control": "public, max-age=604800, immutable",
+        "X-Content-Type-Options": "nosniff",
+      });
+      response.end(bytes);
+      return true;
+    }
+
     // 1. 用户提交反馈
     if (method === "POST" && pathname === "/api/feedback") {
       const guestId = validateGuestId(input.guestId);
@@ -862,6 +1366,25 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
       const preRecentCount = initialData.items.filter((entry) => entry.guestId === guestId && (entry.createdAt || 0) >= preCutoff).length;
       if (preRecentCount >= RATE_LIMIT_MAX) {
         throw fault(429, "提交过于频繁，请稍后再试。");
+      }
+
+      // 若用户同意接收处理完成微信提醒，软解析其微信 openid（失败不影响反馈正常提交）
+      let resolvedUserNotify = null;
+      const replyCfg = effectiveReplyConfig(initialData.notify);
+      if (input.replySubscribe === true && replyCfg.enabled && typeof input.replyWxCode === "string" && WECHAT_CODE_RE.test(input.replyWxCode)) {
+        try {
+          const openid = await resolveOpenId(input.replyWxCode);
+          resolvedUserNotify = {
+            openid,
+            openidMask: maskOpenId(openid),
+            templateId: replyCfg.templateId,
+            subscribedAt: now(),
+            notifiedAt: null,
+            lastError: "",
+          };
+        } catch {
+          resolvedUserNotify = null;
+        }
       }
 
       const storedImages = await Promise.all(images.map(async (img) => {
@@ -911,6 +1434,7 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
             status: "pending",
             reply: null,
             notifySummary: null,
+            ...(resolvedUserNotify ? { userNotify: resolvedUserNotify } : {}),
             createdAt: timestamp,
             updatedAt: timestamp,
           };
@@ -964,6 +1488,17 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
         pendingCount: summary.pending,
         total: summary.total,
         reviewEnabled: Boolean(env.ROLLIERANK_REVIEW_TOKEN?.trim()),
+      });
+      return true;
+    }
+
+    // 3.5. 公开订阅消息模板配置（供用户提交反馈时拉起微信「处理完成提醒」订阅授权）
+    if (method === "GET" && pathname === "/api/feedback/notify-config") {
+      const { notify } = readFeedbackData(readCatalog(), env);
+      const replyCfg = effectiveReplyConfig(notify);
+      send(200, {
+        replyNotifyEnabled: replyCfg.enabled,
+        replyTemplateId: replyCfg.enabled ? replyCfg.templateId : "",
       });
       return true;
     }

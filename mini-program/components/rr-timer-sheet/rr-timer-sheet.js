@@ -41,6 +41,7 @@ Component({
     openingEntry: false,
     keyboardHeight: 0,
     scrollTarget: "",
+    expanded: false,
     dragY: 0,
     dragging: false,
     closing: false,
@@ -236,6 +237,7 @@ Component({
       this.setData({
         picking: false, associating: false, heading: "做题计时", source: this.record.source,
         invalidInput: false, keyboardHeight: 0, scrollTarget: "",
+        expanded: state.mode === "modules",
       });
       this.paintPlan();
       this.refreshClock();
@@ -287,7 +289,8 @@ Component({
     },
 
     toggleModules() {
-      this.setData({ invalidInput: false });
+      const nextExpanded = this.current()?.mode !== "modules";
+      this.setData({ invalidInput: false, expanded: nextExpanded });
       this.editTimer(state => timer.setTimerMode(state, state.mode === "modules" ? "whole" : "modules"));
     },
 

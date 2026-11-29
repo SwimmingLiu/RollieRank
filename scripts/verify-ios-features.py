@@ -295,7 +295,9 @@ def select_hierarchy(page, frame, output, category_index=0):
     exams = frame.get_by_role("group", name="报考考试", exact=True)
     expect(exams).to_be_visible()
     exams.get_by_role("button", name="省考", exact=True).click()
-    expect(frame.get_by_text("暂无省考岗位表", exact=True)).to_be_visible()
+    provincial_options = frame.get_by_role("group", name="选择招考", exact=True).locator(".rr-position-option")
+    provincial_options.first.wait_for()
+    assert provincial_options.count() >= 30, f"expected >= 30 provincial catalogs, got {provincial_options.count()}"
     exams.get_by_role("button", name="国考", exact=True).click()
     frame.get_by_role("group", name="选择招考", exact=True).locator(".rr-position-option").first.click()
     group = frame.get_by_role("group", name="选择招录类别", exact=True)

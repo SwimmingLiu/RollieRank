@@ -52,6 +52,37 @@ function clientMeta() {
   }
 }
 
+function requestReplySubscribe(templateId) {
+  if (!templateId || typeof wx.requestSubscribeMessage !== "function") {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    try {
+      wx.requestSubscribeMessage({
+        tmplIds: [templateId],
+        success: (res) => resolve(res?.[templateId] === "accept"),
+        fail: () => resolve(false),
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+function fetchWxLoginCode() {
+  if (typeof wx.login !== "function") return Promise.resolve("");
+  return new Promise((resolve) => {
+    try {
+      wx.login({
+        success: (res) => resolve(typeof res?.code === "string" ? res.code : ""),
+        fail: () => resolve(""),
+      });
+    } catch {
+      resolve("");
+    }
+  });
+}
+
 Page({
   data: {
     tab: "submit",
@@ -87,7 +118,18 @@ Page({
       contact,
       canSubmit: Boolean(content.trim()),
     });
+    this.replyTemplateId = "";
+    this.loadNotifyConfig();
     this.loadMine();
+  },
+
+  async loadNotifyConfig() {
+    try {
+      const cfg = await api.request("feedback/notify-config");
+      this.replyTemplateId = cfg?.replyNotifyEnabled && cfg?.replyTemplateId ? cfg.replyTemplateId : "";
+    } catch {
+      // 忽略订阅配置读取失败，不影响提交反馈
+    }
   },
 
   onShow() {
@@ -199,8 +241,12 @@ Page({
       this.setData({ formError: "请填写反馈内容" });
       return;
     }
+    // 微信要求 requestSubscribeMessage 必须在点击回调同步阶段发起，不能放在 await 之后。
+    const subscribePromise = requestReplySubscribe(this.replyTemplateId);
     this.setData({ submitting: true, formError: "" });
     try {
+      const replySubscribe = await subscribePromise;
+      const replyWxCode = replySubscribe ? await fetchWxLoginCode() : "";
       await cloudSync.ensureSession();
       await api.request("feedback", {
         feedbackId: storage.uuid(),
@@ -211,6 +257,7 @@ Page({
         contact: String(this.data.contact || "").trim(),
         images: this.data.images.map((img, idx) => ({ dataUri: img.dataUri, alt: `反馈截图 ${idx + 1}` })),
         clientMeta: clientMeta(),
+        ...(replySubscribe && replyWxCode ? { replySubscribe: true, replyWxCode } : {}),
       }, 25000);
       try {
         wx.removeStorageSync(DRAFT_KEY);
@@ -224,7 +271,10 @@ Page({
         canSubmit: false,
         tab: "mine",
       });
-      wx.showToast({ title: "反馈已收到，谢谢你", icon: "success" });
+      wx.showToast({
+        title: replySubscribe && replyWxCode ? "已收到，处理完微信通知你" : "反馈已收到，谢谢你",
+        icon: "success",
+      });
       await this.loadMine();
     } catch (error) {
       this.setData({ submitting: false, formError: error.message || "提交失败，请重试" });

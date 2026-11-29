@@ -76,7 +76,7 @@
 .positions-source-list span { color:var(--secondary); font-size:13px; }
 .positions-source-list small { color:var(--secondary); font-size:12px; }
 /* 来源名称可换行，尾侧箭头使用独立的固定槽位。 */
-.positions-source-link { display:inline-flex; max-width:100%; align-items:flex-start; gap:6px; }
+.positions-source-link { display:inline-flex; max-width:100%; min-height:32px; padding:4px 0; align-items:flex-start; gap:6px; }
 .positions-source-list .positions-source-name { min-width:0; color:inherit; font:inherit; }
 .positions-source-link > .icon { flex-shrink:0; margin-top:4px; }
 .positions-import-details { margin-top:16px; }

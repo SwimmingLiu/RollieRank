@@ -5,7 +5,7 @@
   </button>
 </template>
 
-<view class="timer__layer {{dragging ? 'timer__layer--dragging' : ''}} {{closing ? 'timer__layer--closing' : ''}}" style="--timer-keyboard: {{keyboardHeight}}px;">
+<view class="timer__layer {{dragging ? 'timer__layer--dragging' : ''}} {{closing ? 'timer__layer--closing' : ''}} {{keyboardHeight > 0 ? 'timer__layer--keyboard' : ''}}" style="--timer-keyboard: {{keyboardHeight}}px;">
   <view class="timer__shade" style="{{shadeOpacity < 1 ? 'opacity: ' + shadeOpacity + ';' : ''}}" aria-role="button" aria-label="关闭计时面板" catchtap="dismissFromBackdrop"
     data-zone="backdrop" bindtouchstart="startGesture" catchtouchmove="blockScroll" bindtouchend="endGesture" bindtouchcancel="cancelGesture" />
   <view class="timer__sheet timer__sheet--{{expanded ? 'expanded' : 'collapsed'}}" style="{{dragY ? 'transform: translateY(' + dragY + 'px);' : ''}}" aria-role="dialog" aria-label="{{heading}}"
@@ -74,8 +74,8 @@
       </block>
 
       <block wx:elif="{{plan}}">
-        <scroll-view class="timer__plan-scroll {{plan.status === 'ready' && plan.modulesMode ? 'timer__plan-scroll--allocated' : ''}}"
-          scroll-y enhanced bounces="{{false}}" refresher-enabled="{{expanded}}" bindscroll="onPlanScroll" bindscrolltolower="expandTimerPlan" bindrefresherpulling="collapseTimerPlan"
+        <scroll-view class="timer__plan-scroll {{plan.status !== 'ready' ? 'timer__plan-scroll--active' : plan.modulesMode ? 'timer__plan-scroll--allocated' : ''}}"
+          scroll-y enhanced bounces="{{false}}" bindscroll="onPlanScroll" bindscrolltolower="expandTimerPlan"
           show-scrollbar="{{false}}" scroll-into-view="{{scrollTarget}}">
           <view id="timer-content-top" class="timer__plan-content">
             <block wx:if="{{plan.status === 'ready'}}">
@@ -143,7 +143,7 @@
           <view wx:if="{{plan.status === 'ready' && plan.modulesMode}}" class="timer__allocation-total" aria-role="status">
             <text>合计 <text>{{plan.allocated}}</text> / {{plan.minutes}} 分</text>
             <text wx:if="{{plan.mismatch}}" class="timer__mismatch">{{plan.mismatch}}</text>
-            <image wx:else src="{{uiBase}}/check.svg" mode="aspectFit" />
+            <view wx:else class="timer__allocation-ok"><image src="{{uiBase}}/check.svg" mode="aspectFit" /><text>已配平</text></view>
           </view>
           <view class="timer__actions">
             <button wx:if="{{plan.status === 'ready'}}" class="timer__primary" bindtap="start" disabled="{{!plan.canStart || invalidInput}}"><image src="{{uiBase}}/play-light.svg" mode="aspectFit" />开始做题</button>

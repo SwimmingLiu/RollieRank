@@ -26,8 +26,12 @@ test("official hierarchy exposes genuine categories, keeps every position identi
   assert.equal(root.level, "source");
   assert.equal(root.source, null);
   assert.deepEqual(root.breadcrumbs, []);
-  assert.equal(root.autoAdvance, true);
-  const sourceId = root.options[0].id;
+  assert.equal(root.autoAdvance, false);
+  assert.ok(root.total >= 31, `expected bundled national + 30 provincial sources, got ${root.total}`);
+  assert.equal(positionHierarchy([raw], new URLSearchParams()).autoAdvance, true);
+  const guokaoOption = root.options.find((o) => o.id === raw.source.id);
+  assert.ok(guokaoOption, "root options must include guokao-2027");
+  const sourceId = guokaoOption.id;
   const categories = await hierarchy(app, { sourceId });
   assert.equal(categories.level, "category");
   assert.equal(categories.total, 10);

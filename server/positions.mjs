@@ -1,10 +1,13 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile, mkdtemp, rm, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { createGunzip, gunzip, gunzipSync } from "node:zlib";
 import { resolveSubjectDimension, subjectDimensions } from "../src/subjects.js";
 import { buildInsights, publicLeaderboardRow, publicParticipants, publicResult, SCORE_BANDS } from "./insights.mjs";
 import { defaultNickname, isDefaultNickname } from "./wechat-profile.mjs";
@@ -18,6 +21,8 @@ import {
 } from "./account-identity.mjs";
 
 const run = promisify(execFile);
+const gunzipAsync = promisify(gunzip);
+const yieldTurn = () => new Promise((resolve) => setImmediate(resolve));
 const guestPattern = /^[\w-]{10,80}$/;
 const fileLimit = 20 * 1024 * 1024;
 const chunkLimit = 192 * 1024;
@@ -73,6 +78,21 @@ const paging = (query) => {
 export function positionId(position) {
   return "pos:" + [position.exam, position.year, position.region, position.departmentCode || position.department, position.code]
     .map((value) => encodeURIComponent(String(value))).join(":");
+}
+
+function parsePositionIdMeta(id) {
+  if (typeof id !== "string" || !id.startsWith("pos:")) return null;
+  const parts = id.split(":");
+  if (parts.length !== 6) return null;
+  try {
+    const exam = decodeURIComponent(parts[1]);
+    const year = Number(decodeURIComponent(parts[2]));
+    const region = decodeURIComponent(parts[3]);
+    if (!["guokao", "shengkao"].includes(exam) || !Number.isInteger(year) || year < 2000 || year > 2100 || !region) return null;
+    return { exam, year, region };
+  } catch {
+    return null;
+  }
 }
 
 const examCategoryLabels = new Map([["中央机关及其省级直属机构综合管理类", "副省级"], ["市(地)级及以下直属机构综合管理类", "地市级"],
@@ -253,40 +273,50 @@ function hierarchyGroups(positions, level, parent) {
   return [...groups.values()];
 }
 
-export function positionHierarchy(datasets, query) {
+function validateHierarchyQuery(query) {
   const allowed = new Set([...hierarchyFields, "positionId", "q", "page", "pageSize"]);
   for (const key of query.keys()) {
     if (!allowed.has(key) || query.getAll(key).length !== 1) fail("层级查询包含未知或重复参数。");
   }
   for (const key of [...hierarchyFields, "positionId"])
     if (query.has(key) && (!query.get(key) || query.get(key).length > 2000)) fail("层级 ID 无效。");
-  const search = (query.get("q") || "").trim().toLocaleLowerCase("zh-CN");
+  const search = (query.get("q") || "").trim().toLowerCase();
   if (search.length > 120) fail("搜索词不能超过 120 字。");
-  const tokens = search.split(/\s+/).filter(Boolean);
   const requestedSize = query.get("pageSize") ?? "40";
   if (!["40", "100"].includes(requestedSize)) fail("层级每页条数只能为 40 或 100。");
   if (query.has("page") && !/^[1-9]\d{0,5}$/.test(query.get("page"))) fail("分页参数无效。");
-  let requestedPage = integer(query.has("page") ? Number(query.get("page")) : 1, "page", 1, 100000);
-  const pageSize = Number(requestedSize);
-  let source = null, positions = [], nodes, level = "source";
-  const breadcrumbs = [];
-  const sourceNodes = datasets.map((d) => ({ id: d.source.id, label: d.source.label, search: d.source.label,
-    source: { ...d.source, ...(d.origin ? { origin: d.origin } : {}) }, positions: d.positions }));
+  const requestedPage = integer(query.has("page") ? Number(query.get("page")) : 1, "page", 1, 100000);
   const selectedPositionId = query.get("positionId");
-  let selectedPosition;
   const parents = hierarchyFields.map((key) => query.get(key));
   if (selectedPositionId) {
     if (parents.some(Boolean)) fail("恢复岗位路径时不能混用其他父级 ID。");
-    const found = sourceNodes.find((node) => node.positions.some((p) => p.id === selectedPositionId));
-    if (!found) fail("找不到该岗位，请刷新目录。", 404);
-    selectedPosition = found.positions.find((p) => p.id === selectedPositionId);
-    parents[0] = found.id;
   } else {
     let missingParent = false;
     for (const parent of parents) {
       if (!parent) missingParent = true;
       else if (missingParent) fail("请按来源、类别、部门、单位的顺序提供完整父条件。");
     }
+  }
+  return { search, tokens: search.split(/\s+/).filter(Boolean), requestedPage, pageSize: Number(requestedSize), selectedPositionId, parents };
+}
+
+export function positionHierarchy(datasets, query) {
+  let { search, tokens, requestedPage, pageSize, selectedPositionId, parents } = validateHierarchyQuery(query);
+  let source = null, positions = [], nodes, level = "source";
+  const breadcrumbs = [];
+  const sourceNodes = datasets.map((d) => ({
+    id: d.source.id,
+    label: d.source.label,
+    search: `${d.source.label} ${d.source.region || ""} ${d.source.year || ""}`,
+    source: { ...d.source, ...(d.origin ? { origin: d.origin } : {}) },
+    positions: d.positions,
+  }));
+  let selectedPosition;
+  if (selectedPositionId) {
+    const found = sourceNodes.find((node) => node.positions.some((p) => p.id === selectedPositionId));
+    if (!found) fail("找不到该岗位，请刷新目录。", 404);
+    selectedPosition = found.positions.find((p) => p.id === selectedPositionId);
+    parents[0] = found.id;
   }
   nodes = sourceNodes;
   for (let depth = 0; depth < 4; depth++) {
@@ -304,7 +334,7 @@ export function positionHierarchy(datasets, query) {
       search: `${position.title} ${position.code}`, positionId: position.id, code: position.code, position }))
       : hierarchyGroups(positions, level, node.id);
   }
-  const matches = nodes.filter((node) => tokens.every((token) => node.search.toLocaleLowerCase("zh-CN").includes(token)));
+  const matches = nodes.filter((node) => tokens.every((token) => node.search.toLowerCase().includes(token)));
   if (selectedPosition) {
     breadcrumbs.push({ level: "position", id: selectedPosition.id, label: selectedPosition.title });
     if (!query.has("page") && !search) requestedPage = Math.floor(matches.findIndex((node) => node.positionId === selectedPosition.id) / pageSize) + 1;
@@ -318,15 +348,146 @@ export function positionHierarchy(datasets, query) {
     autoAdvance: nodes.length === 1 && options.length === 1 && (level === "source" || options[0].automatic === true) };
 }
 
+export const DEFAULT_MAX_CACHED_BUNDLED = 4;
+
 export async function createPositionsService({ readCatalog, mutateCatalog, dataDirectory, datasets, billing, localCliBypass = false,
+  maxCachedBundled = DEFAULT_MAX_CACHED_BUNDLED,
   pythonExecutable = process.env.POSITIONS_PYTHON || "python3" }) {
-  const bundled = (datasets ?? [JSON.parse(await readFile(new URL("../data/positions/guokao-2027.json", import.meta.url), "utf8"))])
-    .map(validatePositionsDataset);
+  const cacheLimit = Number.isInteger(maxCachedBundled) && maxCachedBundled >= 1 ? maxCachedBundled : DEFAULT_MAX_CACHED_BUNDLED;
+  const bundledCache = new Map();
+  let searchIndexUrl = null;
+  let bundledEntries;
+  if (datasets) {
+    bundledEntries = datasets.map((raw) => {
+      const validated = validatePositionsDataset(raw);
+      const record = { ...validated, origin: "bundled-official", byId: new Map(validated.positions.map((p) => [p.id, p])) };
+      return { file: null, fileUrl: null, source: { ...validated.source, origin: "bundled-official" }, injected: record };
+    });
+  } else {
+    const indexUrl = new URL("../data/positions/bundled-index.json", import.meta.url);
+    if (existsSync(indexUrl)) {
+      const index = JSON.parse(await readFile(indexUrl, "utf8"));
+      if (index?.schemaVersion !== 1 || !Array.isArray(index.catalogs) || !index.catalogs.length) {
+        fail("内置岗位索引文件格式无效。", 500);
+      }
+      if (typeof index.searchIndexFile === "string" && /^[a-zA-Z0-9._-]+\.tsv\.gz$/.test(index.searchIndexFile)) {
+        const candidate = new URL(`../data/positions/${index.searchIndexFile}`, import.meta.url);
+        if (existsSync(candidate)) searchIndexUrl = candidate;
+      }
+      const seenIndexIds = new Set();
+      bundledEntries = index.catalogs.map((entry) => {
+        if (!entry || typeof entry.file !== "string" || !/^[a-zA-Z0-9._-]+\.json(?:\.gz)?$/.test(entry.file)) {
+          fail("内置岗位索引包含无效文件名。", 500);
+        }
+        const meta = sourceMetadata(entry.source);
+        const sha256 = string(entry.source.sha256, "文件 SHA-256", 64);
+        if (!/^[a-f0-9]{64}$/.test(sha256)) fail("内置岗位索引 SHA-256 无效。", 500);
+        const count = integer(entry.source.count, "目录岗位数量", 1, 50000);
+        if (seenIndexIds.has(meta.id)) fail(`内置岗位索引存在重复目录 ID：${meta.id}`, 500);
+        seenIndexIds.add(meta.id);
+        const sheets = Array.isArray(entry.source.sheets) ? entry.source.sheets : [];
+        return {
+          file: entry.file,
+          fileUrl: new URL(`../data/positions/${entry.file}`, import.meta.url),
+          source: { ...meta, sha256, count, sheets, origin: "bundled-official" },
+          injected: null,
+        };
+      });
+    } else {
+      const fallbackUrl = new URL("../data/positions/guokao-2027.json", import.meta.url);
+      const validated = validatePositionsDataset(JSON.parse(await readFile(fallbackUrl, "utf8")));
+      const record = { ...validated, origin: "bundled-official", byId: new Map(validated.positions.map((p) => [p.id, p])) };
+      bundledEntries = [{ file: "guokao-2027.json", fileUrl: fallbackUrl, source: { ...validated.source, origin: "bundled-official" }, injected: record }];
+    }
+  }
+  const bundledById = new Map(bundledEntries.map((entry) => [entry.source.id, entry]));
+  const parseBundledJson = (entry, rawText) => {
+    const parsed = JSON.parse(rawText);
+    if (
+      parsed?.schemaVersion !== 1 ||
+      parsed?.source?.id !== entry.source.id ||
+      !Array.isArray(parsed?.positions) ||
+      parsed.positions.length !== entry.source.count
+    ) {
+      fail(`内置岗位目录 ${entry.source.id} 与索引不一致。`, 500);
+    }
+    return parsed;
+  };
+  const getByIdMap = (record) => {
+    if (!record.byId) record.byId = new Map(record.positions.map((p) => [p.id, p]));
+    return record.byId;
+  };
+  const loadBundled = (sourceId) => {
+    const entry = bundledById.get(sourceId);
+    if (!entry) return null;
+    if (entry.injected) return entry.injected;
+    if (bundledCache.has(sourceId)) {
+      const hit = bundledCache.get(sourceId);
+      bundledCache.delete(sourceId);
+      bundledCache.set(sourceId, hit);
+      return hit;
+    }
+    const rawBuf = readFileSync(entry.fileUrl);
+    const text = entry.file.endsWith(".gz") ? gunzipSync(rawBuf).toString("utf8") : rawBuf.toString("utf8");
+    const parsed = parseBundledJson(entry, text);
+    const record = {
+      schemaVersion: 1,
+      source: entry.source,
+      positions: parsed.positions,
+      origin: "bundled-official",
+      byId: null,
+    };
+    while (bundledCache.size >= cacheLimit) {
+      const oldestKey = bundledCache.keys().next().value;
+      bundledCache.delete(oldestKey);
+    }
+    bundledCache.set(sourceId, record);
+    return record;
+  };
+  const readPositionsForSearch = async (store, sourceId) => {
+    const entry = bundledById.get(sourceId);
+    if (entry) {
+      if (entry.injected) return { positions: entry.injected.positions, ephemeral: false };
+      if (bundledCache.has(sourceId)) return { positions: bundledCache.get(sourceId).positions, ephemeral: false };
+      const rawBuf = await readFile(entry.fileUrl);
+      const decompressed = entry.file.endsWith(".gz") ? await gunzipAsync(rawBuf) : rawBuf;
+      const parsed = parseBundledJson(entry, decompressed.toString("utf8"));
+      return { positions: parsed.positions, ephemeral: true };
+    }
+    const catalogs = readNamespace(store).catalogs ?? {};
+    if (Object.hasOwn(catalogs, sourceId)) return { positions: catalogs[sourceId].positions, ephemeral: false };
+    return { positions: [], ephemeral: false };
+  };
   const uploads = new Map();
-  const directories = (store) => [...bundled.map((d) => ({ ...d, origin: "bundled-official" })),
-    ...Object.values(readNamespace(store).catalogs ?? {}).map((d) => ({ ...d, origin: "user-import" }))];
-  const allPositions = (store) => directories(store).flatMap((d) => d.positions);
-  const findPosition = (store, id) => id ? allPositions(store).find((p) => p.id === id) ?? null : null;
+  const userCatalogs = (store) => Object.values(readNamespace(store).catalogs ?? {});
+  const sourceSummaries = (store) => [
+    ...bundledEntries.map((e) => e.source),
+    ...userCatalogs(store).map((d) => ({ ...d.source, origin: "user-import" })),
+  ];
+  const loadCatalogById = (store, sourceId) => {
+    if (typeof sourceId !== "string" || !sourceId) return null;
+    if (bundledById.has(sourceId)) return loadBundled(sourceId);
+    const catalogs = readNamespace(store).catalogs ?? {};
+    if (Object.hasOwn(catalogs, sourceId)) return { ...catalogs[sourceId], origin: "user-import" };
+    return null;
+  };
+  const findCatalogForPositionId = (store, id) => {
+    if (typeof id !== "string" || !id) return null;
+    for (const d of userCatalogs(store)) {
+      const found = d.positions.find((p) => p.id === id);
+      if (found) return { catalog: { ...d, origin: "user-import" }, position: found };
+    }
+    const meta = parsePositionIdMeta(id);
+    if (!meta) return null;
+    for (const entry of bundledEntries) {
+      if (entry.source.exam !== meta.exam || entry.source.year !== meta.year || entry.source.region !== meta.region) continue;
+      const catalog = loadBundled(entry.source.id);
+      const found = catalog ? getByIdMap(catalog).get(id) : null;
+      if (found) return { catalog, position: found };
+    }
+    return null;
+  };
+  const findPosition = (store, id) => findCatalogForPositionId(store, id)?.position ?? null;
   const effectivePositionId = (store, id, authAccountId = null) => {
     const member = memberFor(store, id);
     if (!authAccountId) return member?.positionId ?? null;
@@ -389,10 +550,18 @@ export async function createPositionsService({ readCatalog, mutateCatalog, dataD
   const publish = async (dataset) => mutateCatalog((store) => {
     const existingCatalogs = Object.keys(namespace(store).catalogs ?? {});
     if (existingCatalogs.length >= MAX_USER_IMPORT_CATALOGS) fail(`用户导入岗位目录数量已达上限（${MAX_USER_IMPORT_CATALOGS} 个）。`, 409);
-    if (directories(store).some((d) => d.source.id === dataset.source.id)) fail("此来源 ID 已存在，请使用新的目录 ID。", 409);
-    const ids = new Set(allPositions(store).map((p) => p.id));
-    const duplicate = dataset.positions.find((p) => ids.has(p.id));
-    if (duplicate) fail(`目录已包含该年度、地区和部门的岗位编码 ${duplicate.code}，未写入任何岗位。`, 409);
+    const summaries = sourceSummaries(store);
+    if (summaries.some((s) => s.id === dataset.source.id)) fail("此来源 ID 已存在，请使用新的目录 ID。", 409);
+    const sameScope = summaries.filter(
+      (s) => s.exam === dataset.source.exam && s.year === dataset.source.year && s.region === dataset.source.region
+    );
+    for (const s of sameScope) {
+      const catalog = loadCatalogById(store, s.id);
+      if (!catalog) continue;
+      const idLookup = catalog.byId ? catalog.byId : (bundledById.has(s.id) ? getByIdMap(catalog) : new Set(catalog.positions.map((p) => p.id)));
+      const duplicate = dataset.positions.find((p) => idLookup.has(p.id));
+      if (duplicate) fail(`目录已包含该年度、地区和部门的岗位编码 ${duplicate.code}，未写入任何岗位。`, 409);
+    }
     namespace(store).catalogs[dataset.source.id] = dataset;
     return { imported: dataset.positions.length, source: { ...dataset.source, origin: "user-import" } };
   });
@@ -438,21 +607,141 @@ export async function createPositionsService({ readCatalog, mutateCatalog, dataD
     if (method !== (isGet ? "GET" : "POST")) fail("此接口不支持该请求方法。", 405);
     const store = readCatalog();
     if (path === "hierarchy") {
-      send(200, positionHierarchy(directories(store), query));
+      // Validate query syntax, duplicates and parent ordering BEFORE any disk read or LRU mutation.
+      const validated = validateHierarchyQuery(query);
+      if (validated.selectedPositionId) {
+        const hit = findCatalogForPositionId(store, validated.selectedPositionId);
+        send(200, positionHierarchy(hit ? [hit.catalog] : [], query));
+      } else if (validated.parents[0]) {
+        const catalog = loadCatalogById(store, validated.parents[0]);
+        send(200, positionHierarchy(catalog ? [catalog] : [], query));
+      } else {
+        const stubs = sourceSummaries(store).map((source) => ({ source, origin: source.origin, positions: [] }));
+        send(200, positionHierarchy(stubs, query));
+      }
     } else if (path === "catalog") {
       const { page, pageSize } = paging(query);
-      const search = String(query.get("q") ?? "").trim().toLocaleLowerCase("zh-CN");
+      const search = String(query.get("q") ?? "").trim().toLowerCase();
       if (search.length > 120) fail("搜索词不能超过 120 字。");
-      const all = allPositions(store);
+      const sources = sourceSummaries(store);
+      const facets = {
+        years: [...new Set(sources.map((s) => s.year))].sort((a, b) => b - a),
+        exams: [...new Set(sources.map((s) => s.exam))],
+        regions: [...new Set(sources.map((s) => s.region))],
+      };
+      const yearFilter = query.get("year");
+      const examFilter = query.get("exam");
+      const regionFilter = query.get("region");
+      const matchingSources = sources.filter(
+        (s) => (!yearFilter || String(s.year) === yearFilter) &&
+          (!examFilter || s.exam === examFilter) &&
+          (!regionFilter || s.region === regionFilter)
+      );
       const tokens = search.split(/\s+/).filter(Boolean);
-      const items = all.filter((p) => (!query.get("year") || String(p.year) === query.get("year")) &&
-        (!query.get("exam") || p.exam === query.get("exam")) && (!query.get("region") || p.region === query.get("region")) &&
-        tokens.every((token) => [p.code, p.departmentCode, p.department, p.unit, p.title, p.location].join(" ").toLocaleLowerCase("zh-CN").includes(token)));
-      const pages = Math.max(1, Math.ceil(items.length / pageSize));
-      const current = Math.min(page, pages);
-      send(200, { items: items.slice((current - 1) * pageSize, current * pageSize), total: items.length, page: current, pageSize, pages,
-        facets: { years: [...new Set(all.map((p) => p.year))].sort((a, b) => b - a), exams: [...new Set(all.map((p) => p.exam))], regions: [...new Set(all.map((p) => p.region))] },
-        sources: directories(store).map((d) => ({ ...d.source, origin: d.origin })) });
+      let items = [];
+      let total = 0;
+      let pages = 1;
+      let current = 1;
+      if (!tokens.length) {
+        total = matchingSources.reduce((sum, s) => sum + s.count, 0);
+        pages = Math.max(1, Math.ceil(total / pageSize));
+        current = Math.min(page, pages);
+        const start = (current - 1) * pageSize;
+        const end = start + pageSize;
+        let offset = 0;
+        for (const s of matchingSources) {
+          const nextOffset = offset + s.count;
+          if (nextOffset > start && offset < end) {
+            const catalog = loadCatalogById(store, s.id);
+            if (catalog) {
+              const sliceStart = Math.max(0, start - offset);
+              const sliceEnd = Math.min(catalog.positions.length, end - offset);
+              for (let i = sliceStart; i < sliceEnd; i += 1) items.push(catalog.positions[i]);
+            }
+          }
+          offset = nextOffset;
+          if (offset >= end) break;
+        }
+      } else {
+        const start = (page - 1) * pageSize;
+        const end = start + pageSize;
+        const windowRefs = [];
+        const tailRefs = [];
+        const tailCap = pageSize * 2;
+        const recordMatch = (ref) => {
+          if (total >= start && total < end) windowRefs.push(ref);
+          tailRefs.push(ref);
+          if (tailRefs.length > tailCap) tailRefs.splice(0, tailRefs.length - pageSize);
+          total += 1;
+        };
+        const matchingBundledIndices = new Set();
+        const matchingUserSources = [];
+        const bundledIndexById = new Map(bundledEntries.map((entry, idx) => [entry.source.id, idx]));
+        for (const s of matchingSources) {
+          if (bundledIndexById.has(s.id)) matchingBundledIndices.add(bundledIndexById.get(s.id));
+          else matchingUserSources.push(s);
+        }
+        if (searchIndexUrl && matchingBundledIndices.size > 0) {
+          const fileStream = createReadStream(searchIndexUrl);
+          const gunzipStream = createGunzip();
+          const rl = createInterface({ input: fileStream.pipe(gunzipStream), crlfDelay: Infinity });
+          try {
+            for await (const line of rl) {
+              const tab1 = line.indexOf("\t");
+              if (tab1 <= 0) continue;
+              const catIdx = Number(line.slice(0, tab1));
+              if (!matchingBundledIndices.has(catIdx)) continue;
+              const tab2 = line.indexOf("\t", tab1 + 1);
+              if (tab2 <= tab1) continue;
+              const haystack = line.slice(tab2 + 1);
+              let matched = true;
+              for (let t = 0; t < tokens.length; t += 1) {
+                if (!haystack.includes(tokens[t])) { matched = false; break; }
+              }
+              if (!matched) continue;
+              const rowIdx = Number(line.slice(tab1 + 1, tab2));
+              recordMatch({ kind: "bundled", catIdx, rowIdx });
+            }
+          } finally {
+            rl.close();
+            gunzipStream.destroy();
+            fileStream.destroy();
+          }
+          for (const s of matchingUserSources) {
+            const { positions: rows } = await readPositionsForSearch(store, s.id);
+            for (let i = 0; i < rows.length; i += 1) {
+              const p = rows[i];
+              const haystack = `${p.code} ${p.departmentCode} ${p.department} ${p.unit} ${p.title} ${p.location}`.toLowerCase();
+              if (!tokens.every((token) => haystack.includes(token))) continue;
+              recordMatch({ kind: "item", item: p });
+            }
+          }
+        } else {
+          for (const s of matchingSources) {
+            const { positions: rows, ephemeral } = await readPositionsForSearch(store, s.id);
+            for (let i = 0; i < rows.length; i += 1) {
+              const p = rows[i];
+              const haystack = `${p.code} ${p.departmentCode} ${p.department} ${p.unit} ${p.title} ${p.location}`.toLowerCase();
+              if (!tokens.every((token) => haystack.includes(token))) continue;
+              recordMatch({ kind: "item", item: p });
+            }
+            if (ephemeral) await yieldTurn();
+          }
+        }
+        pages = Math.max(1, Math.ceil(total / pageSize));
+        current = Math.min(page, pages);
+        const chosenRefs = current === page
+          ? windowRefs
+          : total === 0
+            ? []
+            : tailRefs.slice(-(total - (pages - 1) * pageSize));
+        items = chosenRefs.map((ref) => {
+          if (ref.kind === "item") return ref.item;
+          const catalog = loadBundled(bundledEntries[ref.catIdx].source.id);
+          return catalog?.positions[ref.rowIdx];
+        }).filter(Boolean);
+      }
+      send(200, { items, total, page: current, pageSize, pages, facets, sources });
     } else if (path === "profile") {
       const authAccount = await resolveRequestAccount(billing, request);
       const id = guest(query.get("guestId"));
@@ -635,5 +924,11 @@ export async function createPositionsService({ readCatalog, mutateCatalog, dataD
     }
     return true;
   }
+  handle.cacheStats = () => ({
+    size: bundledCache.size,
+    limit: cacheLimit,
+    keys: [...bundledCache.keys()],
+    catalogCount: bundledEntries.length,
+  });
   return handle;
 }

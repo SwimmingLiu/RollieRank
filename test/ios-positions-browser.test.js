@@ -105,6 +105,7 @@ test("iOS wrapper renders real beUI paper podium cards and sheet controls inside
     await frame.locator(".rr6-winner-card").first().waitFor();
 
     // Import after the session has cached a national-only catalog, as another maintainer would.
+    const initialProvincialCount = (await app.request("positions/catalog?pageSize=1")).sources.filter((s) => s.exam === "shengkao").length;
     await app.request("positions/import", { dataset: province });
     await app.request("positions/import", { dataset: provincial("广东", "gd") });
     // 未选岗默认全国；岗位入口此时应打开真实选岗，而非先选中一个全国回退范围。
@@ -112,7 +113,7 @@ test("iOS wrapper renders real beUI paper podium cards and sheet controls inside
     // The native picker now follows real hierarchy branches instead of a flat search form.
     await frame.getByRole("group", { name: "报考考试", exact: true }).waitFor();
     await frame.getByRole("button", { name: "省考", exact: true }).click();
-    await expectCount(frame.locator(".rr-position-option"), 2);
+    await expectCount(frame.locator(".rr-position-option"), initialProvincialCount + 2);
     await frame.locator(`[data-position-choice="${province.source.id}"]`).click();
     await frame.getByRole("group", { name: "选择招录部门", exact: true }).waitFor();
     assert.ok((await frame.locator(".rr-position-options").innerText()).includes("浙江测试部门"));
