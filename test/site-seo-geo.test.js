@@ -96,3 +96,30 @@ test("SEO/GEO site pages expose user-readable guides and valid JSON-LD", () => {
     }
   }
 });
+
+test("public answers agree on scan credits, record scope and paper-specific scoring", () => {
+  const read = (name) => fs.readFileSync(path.join(ROOT, "site", name), "utf8");
+  const pages = ["index.html", "zenme-suan-fen.html", "shua-ti-ji-fen.html"].map(read);
+  const [home, scoring, history] = pages;
+  const llms = read("llms.txt");
+  for (const text of [...pages, llms]) {
+    assert.doesNotMatch(text, /免费免注册|免费，无需注册|练习记录(?:保存在|在)本机|130 题对应地市卷|135 题对应副省卷/);
+  }
+  const faq = (html, question) => {
+    const script = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1];
+    return JSON.parse(script)["@graph"].find((node) => node["@type"] === "FAQPage")
+      .mainEntity.find((entry) => entry.name === question).acceptedAnswer.text;
+  };
+  const scan = faq(home, "拍照识别要消耗卷豆吗？");
+  assert.match(scan, /拍照识别所需卷豆以小程序页面显示为准/);
+  assert.ok(home.includes(`<dd>${scan}</dd>`) && llms.includes(scan));
+  assert.doesNotMatch(home, /"isAccessibleForFree": true|"price": "0"/);
+  const records = faq(history, "换设备前怎么处理练习记录？");
+  assert.match(records, /未提交的草稿与已提交的答卷/);
+  assert.ok(history.includes(`<dd>${records}</dd>`) && home.includes(records) && llms.includes(records));
+  const example = faq(scoring, "行测如何算分，135 道题怎么算？");
+  assert.match(example, /按所选套卷的分值表.*不代表其他套卷/);
+  assert.ok(scoring.includes(`<dd>${example}</dd>`));
+  assert.match(llms, /题量相同的套卷也可能采用不同分值/);
+  assert.match(llms, /微信小程序（搜索「卷卷小榜」）/);
+});
