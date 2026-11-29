@@ -1,7 +1,7 @@
 /* ==========================================================================
    卷卷小榜官网（rank.swimmingliu.cn）
    主题：暖纸卡片（paper-cards-1114-v3）× 极低文字密度触感 Bento 架构
-   SEO / GEO 语义层由 .seo-content 完整保留于原始 DOM，视觉隐藏（非 display:none）。
+   SEO / GEO 说明在页面内可阅读；长内容使用可键盘操作的原生折叠控件。
    ========================================================================== */
 
 :root {
@@ -83,24 +83,30 @@ main {
   margin-inline: auto;
 }
 
-/* ==========================================================================
-   SEO / GEO 语义层（视觉隐藏，对爬虫与检索工具完整可见）
-   ========================================================================== */
+/* 公开指南与说明 */
 .seo-content {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-  pointer-events: none;
+  width: min(840px, calc(100% - 40px));
+  margin: 32px auto 48px;
+  overflow-wrap: anywhere;
 }
+.seo-content h2 { font-size: 1.25rem; margin: 0 0 12px; }
+.seo-guide-links {
+  display: flex;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 20px;
+}
+.seo-content a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.seo-reading { background: var(--surface); border: 1px solid var(--line-warm); border-radius: var(--radius-md); }
+.seo-reading summary { cursor: pointer; font-weight: 650; padding: 14px 16px; }
+.seo-reading__body { padding: 4px 16px 16px; line-height: 1.75; color: var(--ink-2); }
+.seo-reading__body h2 { color: var(--ink); margin: 20px 0 8px; }
+.seo-reading__body dt { color: var(--ink); font-weight: 600; margin-top: 14px; }
+.seo-reading__body dd { margin-inline-start: 0; }
+.seo-reading__body table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.seo-reading__body th, .seo-reading__body td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: start; }
 
 /* ==========================================================================
    悬浮毛玻璃胶囊页头（滚入深色展带自动反色）

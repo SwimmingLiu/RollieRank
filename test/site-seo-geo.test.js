@@ -16,17 +16,11 @@ test("site/llms.txt and site/index.html keep unified OMR + manual entry GEO mess
   assert.match(indexHtml, /拍照.*扫.*答题卡|扫答题卡/);
 });
 
-test("SEO/GEO site pages preserve full crawlable semantic SEO content in visually-hidden layer and valid JSON-LD", () => {
+test("SEO/GEO site pages expose user-readable guides and valid JSON-LD", () => {
   const css = fs.readFileSync(path.join(ROOT, "site/styles.css"), "utf8");
-  const seoRuleMatch = css.match(/\.seo-content\s*\{([^}]+)\}/);
-  assert.ok(seoRuleMatch, "site/styles.css should define .seo-content visually-hidden rule");
-  const seoRule = seoRuleMatch[1];
-  assert.match(seoRule, /width:\s*1px/);
-  assert.match(seoRule, /height:\s*1px/);
-  assert.match(seoRule, /overflow:\s*hidden/);
-  assert.match(seoRule, /clip-path:\s*inset\(50%\)/);
-  assert.equal(/display:\s*none/.test(seoRule), false, ".seo-content must not use display:none");
-  assert.equal(/visibility:\s*hidden/.test(seoRule), false, ".seo-content must not use visibility:hidden");
+  const rule = css.match(/\.seo-content\s*\{([^}]+)\}/)?.[1];
+  assert.ok(rule);
+  assert.doesNotMatch(rule, /clip(?:-path)?\s*:|display\s*:\s*none|position\s*:\s*absolute|visibility\s*:\s*hidden/);
 
   const pages = [
     {
@@ -76,6 +70,14 @@ test("SEO/GEO site pages preserve full crawlable semantic SEO content in visuall
 
     const seoMatch = html.match(/<section class="seo-content"[^>]*>([\s\S]*?)<\/section>/);
     assert.ok(seoMatch, `${spec.file} should include .seo-content crawlable section`);
+    assert.match(seoMatch[1], /<details class="seo-reading">\s*<summary>[^<]+<\/summary>/);
+    if (spec.file === "site/index.html") {
+      assert.match(html, /class="hero__tagline">卷卷小榜是微信行测估分小程序/);
+      const visibleGuides = seoMatch[1].split("<details")[0];
+      for (const url of ["zenme-suan-fen", "gu-fen-zhun-ma", "shua-ti-ji-fen"]) {
+        assert.ok(visibleGuides.includes(`href="/${url}.html"`), `guide link ${url} should be visible without opening details`);
+      }
+    }
     const seoText = seoMatch[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
     assert.ok(
       seoText.length >= spec.minSeoChars,

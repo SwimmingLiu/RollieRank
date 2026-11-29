@@ -8,11 +8,11 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `index.html` | 首页：低密度图标化产品展示（滚动胶囊、三步交互演示、深色 3D 插画区、130/135 分值矩阵）；完整 SEO/GEO 文案与 FAQ 放在视觉不可见但可抓取的 `.seo-content` 语义层；JSON-LD 含 WebSite / Organization / WebPage / SoftwareApplication / HowTo / FAQPage |
+| `index.html` | 首页：低密度图标化产品展示（滚动胶囊、三步交互演示、深色 3D 插画区、130/135 分值矩阵）；完整 SEO/GEO 文案与 FAQ 由页面上的可展开说明提供；JSON-LD 含 WebSite / Organization / WebPage / SoftwareApplication / HowTo / FAQPage |
 | `zenme-suan-fen.html` | 专题页「行测分数怎么算」：交互式 130/135 题分值可视化对照 + `.seo-content` 完整分值表与 FAQ |
 | `gu-fen-zhun-ma.html` | 专题页「行测估分准吗」：五项分差来源图标卡 + `.seo-content` 完整拆解与 FAQ |
 | `shua-ti-ji-fen.html` | 专题页「行测刷题怎么记分」：四类练习归档与双计时卡片 + `.seo-content` 完整说明与 FAQ |
-| `styles.css` | 暖纸卡片（`paper-cards-1114-v3`）与深色浓缩咖啡展示带样式，以及 `.seo-content` 视觉隐藏规则 |
+| `styles.css` | 暖纸卡片（`paper-cards-1114-v3`）与深色浓缩咖啡展示带样式，以及可阅读的指南与原生折叠说明 |
 | `site.js` | 首屏胶囊轮播、三步交互切换、130/135 分值矩阵切换、复制提示、桌面扫码弹层与深色区顶栏反色 |
 | `llms.txt` | 给 AI 助手读的站点摘要（关键词、关键事实、分值表、FAQ 速答） |
 | `robots.txt` | 放行主流搜索引擎与 AI 爬虫，指向 sitemap |

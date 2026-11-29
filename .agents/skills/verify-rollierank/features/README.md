@@ -19,3 +19,5 @@
 - [答题卡识别（OMR）](omr.md)
 - [微信小程序原稿版](miniprogram-ui.md)
 - [视觉渲染与 UI 设计合理性审查](visual-design-audit.md)
+
+- [公开官网可读指南与小程序入口](public-site-seo.md)
