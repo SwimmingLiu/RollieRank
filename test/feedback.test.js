@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { chromium } from "playwright";
 import { createApi } from "../server/api.mjs";
-import { buildSubscribeMessageData, formatSubscribeFieldValue } from "../server/feedback.mjs";
+import { buildSubscribeMessageData, buildReplySubscribeMessageData, formatSubscribeFieldValue } from "../server/feedback.mjs";
 import { firstReleaseCounts } from "../deploy/check-first-release.mjs";
 import { pngUri } from "./discussions-fixtures.mjs";
 
@@ -550,5 +550,148 @@ ${footerHtml}
     }
   } finally {
     await browser.close();
+  }
+});
+
+test("Bidirectional WeChat subscribe notifications support remarkKey (thing8) and notify user once when feedback is handled", async () => {
+  const wechatCalls = [];
+  const mockFetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    const body = init.body ? JSON.parse(init.body) : null;
+    wechatCalls.push({ path: u.pathname, query: Object.fromEntries(u.searchParams), body });
+    if (u.pathname === "/cgi-bin/stable_token") {
+      return new Response(JSON.stringify({ access_token: "tok-bidir", expires_in: 7200 }), { status: 200 });
+    }
+    if (u.pathname === "/sns/jscode2session") {
+      return new Response(JSON.stringify({ openid: `openid-${u.searchParams.get("js_code")}` }), { status: 200 });
+    }
+    if (u.pathname === "/cgi-bin/message/subscribe/send") {
+      return new Response(JSON.stringify({ errcode: 0, errmsg: "ok" }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  // 1. Exact 5-field template HbXERytt9mNi5FmI8zc_Q-I1_Y0IP9i2n_nFnhweflI payload formatting
+  const ts = Date.UTC(2026, 10, 29, 7, 0); // 2026-11-29 15:00 Asia/Shanghai
+  const fieldMap = { userKey: "thing2", contentKey: "thing3", categoryKey: "thing5", timeKey: "time6", remarkKey: "thing8" };
+  const adminPayload = buildSubscribeMessageData(fieldMap, {
+    category: "suggestion",
+    content: "希望支持导出错题本",
+    nickname: "卷友小刘",
+    createdAt: ts,
+  });
+  assert.deepEqual(adminPayload, {
+    thing5: { value: "功能建议" },
+    thing3: { value: "希望支持导出错题本" },
+    time6: { value: "2026-11-29 15:00" },
+    thing2: { value: "卷友小刘" },
+    thing8: { value: "点击卡片查看反馈详情" },
+  });
+  const replyPayload = buildReplySubscribeMessageData(fieldMap, {
+    status: "replied",
+    reply: { text: "已上线错题导出功能", repliedAt: ts },
+    updatedAt: ts,
+  });
+  assert.deepEqual(replyPayload, {
+    thing5: { value: "已回复" },
+    thing3: { value: "已上线错题导出功能" },
+    time6: { value: "2026-11-29 15:00" },
+    thing2: { value: "卷卷小榜团队" },
+    thing8: { value: "点击查看处理详情" },
+  });
+
+  // 2. Full HTTP round-trip: admin configures 5-field template -> subscribes -> user submits with replySubscribe -> admin replies -> user notified once
+  const srv = await startFeedbackServer({
+    feedbackOptions: { fetchImpl: mockFetch },
+    env: {
+      ...process.env,
+      ROLLIERANK_ADMIN_USER: "admin",
+      ROLLIERANK_ADMIN_PASSWORD: "Password123!",
+      ROLLIERANK_REVIEW_TOKEN: "review-secret-token",
+      ROLLIERANK_WECHAT_APP_ID: "wx1234567890abcdef",
+      ROLLIERANK_WECHAT_APP_SECRET: "secret-abc",
+    },
+  });
+  try {
+    const setup = await srv.request("/admin/api/setup", {
+      username: "admin",
+      password: "Password123!",
+      confirmPassword: "Password123!",
+    });
+    assert.equal(setup.status, 200);
+    const cookie = setup.headers.get("set-cookie").split(";")[0];
+
+    const tmplId = "HbXERytt9mNi5FmI8zc_Q-I1_Y0IP9i2n_nFnhweflI";
+    const saveCfg = await srv.request(
+      "/admin/api/feedback/notify-settings",
+      { enabled: true, templateId: tmplId, miniprogramState: "formal", page: "pages/admin/admin", fieldMap, replyNotifyEnabled: true },
+      { Cookie: cookie },
+    );
+    assert.equal(saveCfg.status, 200);
+    assert.equal(saveCfg.data.notify.fieldMap.remarkKey, "thing8");
+    assert.equal(saveCfg.data.notify.replyNotifyReady, true);
+
+    // Public notify-config exposes only non-sensitive replyTemplateId
+    const pubCfg = await srv.request("/api/feedback/notify-config");
+    assert.equal(pubCfg.status, 200);
+    assert.equal(pubCfg.data.replyNotifyEnabled, true);
+    assert.equal(pubCfg.data.replyTemplateId, tmplId);
+
+    // Admin subscribes once
+    const subAdmin = await srv.request("/api/feedback/admin/subscribe", {
+      reviewToken: "review-secret-token",
+      wxCode: "admin-code-1",
+      label: "站长",
+      accepted: true,
+    });
+    assert.equal(subAdmin.status, 200);
+
+    // User submits feedback opting in to reply notification
+    const fb = await srv.request("/api/feedback", {
+      guestId: "guest_bidir_0001",
+      nickname: "测试用户",
+      category: "bug",
+      content: "计时器偶发重叠",
+      replySubscribe: true,
+      replyWxCode: "user-code-99",
+    });
+    assert.equal(fb.status, 200);
+    assert.equal(fb.data.notified.sent, 1);
+    assert.equal(fb.data.feedback.userNotify.subscribed, true);
+    assert.equal(fb.data.feedback.userNotify.openid, undefined, "must never leak raw openid");
+
+    const sendCallsAfterSubmit = wechatCalls.filter((c) => c.path === "/cgi-bin/message/subscribe/send");
+    assert.equal(sendCallsAfterSubmit.length, 1);
+    assert.equal(sendCallsAfterSubmit[0].body.touser, "openid-admin-code-1");
+    assert.equal(sendCallsAfterSubmit[0].body.data.thing8.value, "点击卡片查看反馈详情");
+
+    // Admin handles feedback -> automatically notifies user
+    const replyRes = await srv.request(
+      "/admin/api/feedback/update",
+      { feedbackId: fb.data.feedback.id, status: "replied", replyText: "已修复并发布新版本" },
+      { Cookie: cookie },
+    );
+    assert.equal(replyRes.status, 200);
+    assert.ok(replyRes.data.feedback.userNotify.notifiedAt, "user should be marked notified");
+    assert.equal(replyRes.data.feedback.userNotify.openid, undefined, "admin view must never leak raw openid");
+
+    const sendCallsAfterReply = wechatCalls.filter((c) => c.path === "/cgi-bin/message/subscribe/send");
+    assert.equal(sendCallsAfterReply.length, 2);
+    assert.equal(sendCallsAfterReply[1].body.touser, "openid-user-code-99");
+    assert.equal(sendCallsAfterReply[1].body.page, "pages/feedback/feedback?tab=mine");
+    assert.equal(sendCallsAfterReply[1].body.data.thing2.value, "卷卷小榜团队");
+    assert.equal(sendCallsAfterReply[1].body.data.thing3.value, "已修复并发布新版本");
+    assert.equal(sendCallsAfterReply[1].body.data.thing5.value, "已回复");
+    assert.equal(sendCallsAfterReply[1].body.data.thing8.value, "点击查看处理详情");
+
+    // Second admin edit must NOT double-send one-time subscribe notification
+    await srv.request(
+      "/admin/api/feedback/update",
+      { feedbackId: fb.data.feedback.id, status: "closed", replyText: "已修复并关闭" },
+      { Cookie: cookie },
+    );
+    assert.equal(wechatCalls.filter((c) => c.path === "/cgi-bin/message/subscribe/send").length, 2);
+  } finally {
+    await srv.close();
   }
 });

@@ -74,6 +74,9 @@ export function FeedbackView({
   const [contentKey, setContentKey] = useState("thing2");
   const [timeKey, setTimeKey] = useState("time3");
   const [userKey, setUserKey] = useState("thing4");
+  const [remarkKey, setRemarkKey] = useState("");
+  const [replyNotifyEnabled, setReplyNotifyEnabled] = useState(true);
+  const [replyTemplateId, setReplyTemplateId] = useState("");
 
   const [deleteTarget, setDeleteTarget] = useState<AdminUserFeedback | null>(null);
   const [removeSubId, setRemoveSubId] = useState<string>("");
@@ -96,6 +99,9 @@ export function FeedbackView({
       setContentKey(notify.fieldMap?.contentKey ?? "thing2");
       setTimeKey(notify.fieldMap?.timeKey ?? "time3");
       setUserKey(notify.fieldMap?.userKey ?? "thing4");
+      setRemarkKey(notify.fieldMap?.remarkKey ?? "");
+      setReplyNotifyEnabled(notify.replyNotifyEnabled !== false);
+      setReplyTemplateId(notify.replyTemplateId || "");
     }
     setNotifyOpen(true);
   }
@@ -105,13 +111,13 @@ export function FeedbackView({
     if (!activeItem || savingReply) return;
     setSavingReply(true);
     try {
-      await consoleApi("feedback/update", {
+      const res = await consoleApi<{ ok: boolean; feedback?: AdminUserFeedback }>("feedback/update", {
         feedbackId: activeItem.id,
         status: nextStatus,
         replyText: replyText.trim(),
       });
       setActiveItem(null);
-      showToast("已保存处理结果");
+      showToast(res.feedback?.userNotify?.notifiedAt ? "已保存并微信通知用户" : "已保存处理结果");
       await onRefresh();
     } catch (err) {
       showToast((err as Error).message);
@@ -148,7 +154,10 @@ export function FeedbackView({
           contentKey: contentKey.trim(),
           timeKey: timeKey.trim(),
           userKey: userKey.trim(),
+          remarkKey: remarkKey.trim(),
         },
+        replyNotifyEnabled,
+        replyTemplateId: replyTemplateId.trim(),
       });
       showToast("微信提醒配置已保存");
       await onRefresh();
@@ -320,6 +329,18 @@ export function FeedbackView({
                               : item.notifySummary.attempted > 0
                                 ? "推送失败"
                                 : "未推送"}
+                          </div>
+                        ) : null}
+                        {item.userNotify?.subscribed ? (
+                          <div
+                            className={`mt-1 text-[12px] ${item.userNotify.notifiedAt ? "text-[#286346]" : item.userNotify.lastError ? "text-[#a93b32]" : "text-[#7a7268]"}`}
+                            title={item.userNotify.lastError || ""}
+                          >
+                            {item.userNotify.notifiedAt
+                              ? "已微信通知用户"
+                              : item.userNotify.lastError
+                                ? "用户通知失败"
+                                : "用户已订阅回复提醒"}
                           </div>
                         ) : null}
                       </td>
@@ -540,23 +561,47 @@ export function FeedbackView({
 
             <div className="space-y-2">
               <div className="text-[13px] font-medium text-[#44403c]">模板字段（留空不传）</div>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-5 gap-2">
                 <label className="space-y-1">
                   <span className="block text-[12px] text-[#6b645c]">类型</span>
-                  <input value={categoryKey} onChange={(e) => setCategoryKey(e.target.value)} placeholder="thing1" className={INPUT_CLASS} />
+                  <input value={categoryKey} onChange={(e) => setCategoryKey(e.target.value)} placeholder="thing5" className={INPUT_CLASS} />
                 </label>
                 <label className="space-y-1">
                   <span className="block text-[12px] text-[#6b645c]">内容</span>
-                  <input value={contentKey} onChange={(e) => setContentKey(e.target.value)} placeholder="thing2" className={INPUT_CLASS} />
+                  <input value={contentKey} onChange={(e) => setContentKey(e.target.value)} placeholder="thing3" className={INPUT_CLASS} />
                 </label>
                 <label className="space-y-1">
                   <span className="block text-[12px] text-[#6b645c]">时间</span>
-                  <input value={timeKey} onChange={(e) => setTimeKey(e.target.value)} placeholder="time3" className={INPUT_CLASS} />
+                  <input value={timeKey} onChange={(e) => setTimeKey(e.target.value)} placeholder="time6" className={INPUT_CLASS} />
                 </label>
                 <label className="space-y-1">
                   <span className="block text-[12px] text-[#6b645c]">提交人</span>
-                  <input value={userKey} onChange={(e) => setUserKey(e.target.value)} placeholder="thing4" className={INPUT_CLASS} />
+                  <input value={userKey} onChange={(e) => setUserKey(e.target.value)} placeholder="thing2" className={INPUT_CLASS} />
                 </label>
+                <label className="space-y-1">
+                  <span className="block text-[12px] text-[#6b645c]">备注</span>
+                  <input value={remarkKey} onChange={(e) => setRemarkKey(e.target.value)} placeholder="thing8" className={INPUT_CLASS} />
+                </label>
+              </div>
+            </div>
+
+            <div className="space-y-3 border-t border-[#eeeae3] pt-3">
+              <ToggleSwitch
+                checked={replyNotifyEnabled}
+                onCheckedChange={setReplyNotifyEnabled}
+                label="处理完成后微信提醒用户"
+              />
+              <div className="space-y-1.5">
+                <label htmlFor="notify-reply-template-id" className="block text-[13px] font-medium text-[#44403c]">
+                  用户处理结果模板 ID（可选，留空复用上方模板）
+                </label>
+                <input
+                  id="notify-reply-template-id"
+                  value={replyTemplateId}
+                  onChange={(e) => setReplyTemplateId(e.target.value)}
+                  placeholder="留空则默认复用上方模板 ID"
+                  className={INPUT_CLASS}
+                />
               </div>
             </div>
           </form>

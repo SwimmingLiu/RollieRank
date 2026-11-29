@@ -246,6 +246,7 @@ export interface AdminUserFeedback {
   reply: { text: string; operator: string; repliedAt: number } | null;
   clientMeta?: { platform?: string; envVersion?: string; appVersion?: string; page?: string };
   notifySummary?: { attempted: number; sent: number; failed: number; skippedReason?: string; lastError?: string; at: number } | null;
+  userNotify?: { subscribed: boolean; openidMask: string; subscribedAt: number | null; notifiedAt: number | null; lastError: string } | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -284,7 +285,13 @@ export interface FeedbackNotifyView {
     contentKey: string;
     timeKey: string;
     userKey: string;
+    remarkKey?: string;
   };
+  replyNotifyEnabled?: boolean;
+  replyTemplateId?: string;
+  effectiveReplyTemplateId?: string;
+  replyNotifyReady?: boolean;
+  replyPage?: string;
   subscriberCount: number;
   totalQuota: number;
   subscribers: FeedbackNotifySubscriber[];

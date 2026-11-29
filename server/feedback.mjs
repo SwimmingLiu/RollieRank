@@ -43,6 +43,7 @@ export const DEFAULT_FIELD_MAP = Object.freeze({
   contentKey: "thing2",
   timeKey: "time3",
   userKey: "thing4",
+  remarkKey: "",
 });
 
 const fault = (statusCode, message) => Object.assign(new Error(message), { statusCode });
@@ -144,8 +145,23 @@ function defaultNotifyConfig(env = process.env) {
     miniprogramState: defaultState,
     page: "pages/admin/admin",
     fieldMap: { ...DEFAULT_FIELD_MAP },
+    replyNotifyEnabled: true,
+    replyTemplateId: env.ROLLIERANK_WECHAT_FEEDBACK_REPLY_TEMPLATE_ID?.trim() || "",
+    replyPage: "pages/feedback/feedback?tab=mine",
+    replyFieldMap: null,
     subscribers: [],
     logs: [],
+  };
+}
+
+function normalizeFieldMap(rawMap, fallback) {
+  const src = rawMap && typeof rawMap === "object" && !Array.isArray(rawMap) ? rawMap : {};
+  return {
+    categoryKey: typeof src.categoryKey === "string" ? src.categoryKey : (fallback?.categoryKey ?? ""),
+    contentKey: typeof src.contentKey === "string" ? src.contentKey : (fallback?.contentKey ?? ""),
+    timeKey: typeof src.timeKey === "string" ? src.timeKey : (fallback?.timeKey ?? ""),
+    userKey: typeof src.userKey === "string" ? src.userKey : (fallback?.userKey ?? ""),
+    remarkKey: typeof src.remarkKey === "string" ? src.remarkKey : (fallback?.remarkKey ?? ""),
   };
 }
 
@@ -153,12 +169,13 @@ function readFeedbackData(store, env = process.env) {
   const defaults = defaultNotifyConfig(env);
   const raw = store?.features?.feedback;
   const rawNotify = raw?.notify ?? {};
-  const fieldMap = {
-    categoryKey: typeof rawNotify.fieldMap?.categoryKey === "string" ? rawNotify.fieldMap.categoryKey : defaults.fieldMap.categoryKey,
-    contentKey: typeof rawNotify.fieldMap?.contentKey === "string" ? rawNotify.fieldMap.contentKey : defaults.fieldMap.contentKey,
-    timeKey: typeof rawNotify.fieldMap?.timeKey === "string" ? rawNotify.fieldMap.timeKey : defaults.fieldMap.timeKey,
-    userKey: typeof rawNotify.fieldMap?.userKey === "string" ? rawNotify.fieldMap.userKey : defaults.fieldMap.userKey,
-  };
+  const fieldMap = normalizeFieldMap(rawNotify.fieldMap, defaults.fieldMap);
+  const replyTemplateId = (typeof rawNotify.replyTemplateId === "string" && rawNotify.replyTemplateId.trim())
+    ? rawNotify.replyTemplateId.trim()
+    : defaults.replyTemplateId;
+  const replyFieldMap = rawNotify.replyFieldMap && typeof rawNotify.replyFieldMap === "object" && !Array.isArray(rawNotify.replyFieldMap)
+    ? normalizeFieldMap(rawNotify.replyFieldMap, { categoryKey: "", contentKey: "", timeKey: "", userKey: "", remarkKey: "" })
+    : null;
   return {
     items: Array.isArray(raw?.items) ? raw.items : [],
     notify: {
@@ -173,6 +190,12 @@ function readFeedbackData(store, env = process.env) {
         ? rawNotify.page.trim()
         : defaults.page,
       fieldMap,
+      replyNotifyEnabled: rawNotify.replyNotifyEnabled !== false,
+      replyTemplateId,
+      replyPage: (typeof rawNotify.replyPage === "string" && rawNotify.replyPage.trim())
+        ? rawNotify.replyPage.trim()
+        : defaults.replyPage,
+      replyFieldMap,
       subscribers: Array.isArray(rawNotify.subscribers) ? rawNotify.subscribers : [],
       logs: Array.isArray(rawNotify.logs) ? rawNotify.logs : [],
     },
@@ -190,6 +213,10 @@ function writableFeedbackData(store, env = process.env) {
       miniprogramState: defaults.miniprogramState,
       page: defaults.page,
       fieldMap: { ...defaults.fieldMap },
+      replyNotifyEnabled: defaults.replyNotifyEnabled,
+      replyTemplateId: "",
+      replyPage: defaults.replyPage,
+      replyFieldMap: null,
       subscribers: [],
       logs: [],
     },
@@ -201,10 +228,17 @@ function writableFeedbackData(store, env = process.env) {
     miniprogramState: defaults.miniprogramState,
     page: defaults.page,
     fieldMap: { ...defaults.fieldMap },
+    replyNotifyEnabled: defaults.replyNotifyEnabled,
+    replyTemplateId: "",
+    replyPage: defaults.replyPage,
+    replyFieldMap: null,
     subscribers: [],
     logs: [],
   };
   data.notify.fieldMap ??= { ...defaults.fieldMap };
+  if (data.notify.replyNotifyEnabled === undefined) data.notify.replyNotifyEnabled = defaults.replyNotifyEnabled;
+  if (data.notify.replyTemplateId === undefined) data.notify.replyTemplateId = "";
+  if (data.notify.replyPage === undefined) data.notify.replyPage = defaults.replyPage;
   data.notify.subscribers ??= [];
   data.notify.logs ??= [];
   return data;
@@ -241,7 +275,7 @@ export function formatSubscribeFieldValue(key, rawValue, timestamp = Date.now())
   return fallback.length > 32 ? `${fallback.slice(0, 31)}…` : fallback;
 }
 
-export function buildSubscribeMessageData(fieldMap, item) {
+export function buildSubscribeMessageData(fieldMap, item, { remark = "点击卡片查看反馈详情" } = {}) {
   const data = {};
   const categoryLabel = FEEDBACK_CATEGORIES[item.category] || "用户反馈";
   const entries = [
@@ -249,6 +283,7 @@ export function buildSubscribeMessageData(fieldMap, item) {
     [fieldMap?.contentKey, item.content],
     [fieldMap?.timeKey, ""],
     [fieldMap?.userKey, item.nickname || "卷友"],
+    [fieldMap?.remarkKey, remark],
   ];
   for (const [rawKey, rawVal] of entries) {
     const key = typeof rawKey === "string" ? rawKey.trim() : "";
@@ -256,6 +291,45 @@ export function buildSubscribeMessageData(fieldMap, item) {
     data[key] = { value: formatSubscribeFieldValue(key, rawVal, item.createdAt) };
   }
   return data;
+}
+
+export function buildReplySubscribeMessageData(fieldMap, item) {
+  const data = {};
+  const statusLabel = FEEDBACK_STATUSES[item.status] || "已回复";
+  const replyText = item.reply?.text || "您的反馈已处理完成，感谢支持";
+  const timestamp = item.reply?.repliedAt || item.updatedAt || Date.now();
+  const entries = [
+    [fieldMap?.categoryKey, statusLabel],
+    [fieldMap?.contentKey, replyText],
+    [fieldMap?.timeKey, ""],
+    [fieldMap?.userKey, "卷卷小榜团队"],
+    [fieldMap?.remarkKey, "点击查看处理详情"],
+  ];
+  for (const [rawKey, rawVal] of entries) {
+    const key = typeof rawKey === "string" ? rawKey.trim() : "";
+    if (!key || !TEMPLATE_KEY_RE.test(key)) continue;
+    data[key] = { value: formatSubscribeFieldValue(key, rawVal, timestamp) };
+  }
+  return data;
+}
+
+function publicUserNotifyView(userNotify) {
+  if (!userNotify || !userNotify.openid) return null;
+  return {
+    subscribed: true,
+    notifiedAt: userNotify.notifiedAt || null,
+  };
+}
+
+function adminUserNotifyView(userNotify) {
+  if (!userNotify || !userNotify.openid) return null;
+  return {
+    subscribed: true,
+    openidMask: userNotify.openidMask || maskOpenId(userNotify.openid),
+    subscribedAt: userNotify.subscribedAt || null,
+    notifiedAt: userNotify.notifiedAt || null,
+    lastError: userNotify.lastError || "",
+  };
 }
 
 function publicFeedbackView(item) {
@@ -273,6 +347,7 @@ function publicFeedbackView(item) {
     status: item.status,
     statusLabel: FEEDBACK_STATUSES[item.status] || "待处理",
     reply: item.reply ? { text: item.reply.text, repliedAt: item.reply.repliedAt } : null,
+    userNotify: publicUserNotifyView(item.userNotify),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   };
@@ -286,6 +361,7 @@ function adminFeedbackView(item) {
     clientMeta: item.clientMeta || { platform: "miniprogram", envVersion: "", appVersion: "", page: "" },
     reply: item.reply ? { text: item.reply.text, operator: item.reply.operator || "admin", repliedAt: item.reply.repliedAt } : null,
     notifySummary: item.notifySummary || null,
+    userNotify: adminUserNotifyView(item.userNotify),
   };
 }
 
@@ -419,8 +495,21 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     return result;
   }
 
+  function effectiveReplyConfig(notify) {
+    const templateId = notify.replyTemplateId || notify.templateId || "";
+    const hasCustomReplyMap = Boolean(notify.replyTemplateId && notify.replyFieldMap && Object.values(notify.replyFieldMap).some(Boolean));
+    const fieldMap = hasCustomReplyMap ? notify.replyFieldMap : notify.fieldMap;
+    return {
+      enabled: Boolean(notify.enabled && notify.replyNotifyEnabled && wechatReady && templateId),
+      templateId,
+      page: notify.replyPage || "pages/feedback/feedback?tab=mine",
+      fieldMap,
+    };
+  }
+
   function buildNotifyView(store) {
     const { notify } = readFeedbackData(store, env);
+    const replyCfg = effectiveReplyConfig(notify);
     const totalQuota = notify.subscribers.reduce((sum, s) => sum + (Number(s.quota) || 0), 0);
     return {
       enabled: notify.enabled,
@@ -430,6 +519,12 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
       miniprogramState: notify.miniprogramState,
       page: notify.page,
       fieldMap: notify.fieldMap,
+      replyNotifyEnabled: notify.replyNotifyEnabled,
+      replyTemplateId: notify.replyTemplateId,
+      effectiveReplyTemplateId: replyCfg.templateId,
+      replyNotifyReady: replyCfg.enabled,
+      replyPage: notify.replyPage,
+      replyFieldMap: notify.replyFieldMap,
       subscriberCount: notify.subscribers.length,
       totalQuota,
       subscribers: notify.subscribers.map((s) => ({
@@ -615,6 +710,71 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     };
   }
 
+  async function dispatchUserReplyNotification(feedbackItem) {
+    const store = readCatalog();
+    const { notify } = readFeedbackData(store, env);
+    const replyCfg = effectiveReplyConfig(notify);
+    const userNotify = feedbackItem?.userNotify;
+    if (!userNotify?.openid || userNotify.notifiedAt || !replyCfg.enabled) {
+      return { attempted: 0, sent: 0, failed: 0 };
+    }
+    const templateId = userNotify.templateId || replyCfg.templateId;
+    if (!templateId) return { attempted: 0, sent: 0, failed: 0 };
+    const fieldMap = templateId === notify.replyTemplateId && notify.replyFieldMap && Object.values(notify.replyFieldMap).some(Boolean)
+      ? notify.replyFieldMap
+      : notify.fieldMap;
+    const payloadData = buildReplySubscribeMessageData(fieldMap, feedbackItem);
+    const sentAt = now();
+    let ok = false;
+    let errcode = -1;
+    let errmsg = "";
+    try {
+      const res = await sendOneSubscribeMessage({
+        openid: userNotify.openid,
+        templateId,
+        page: replyCfg.page,
+        miniprogramState: notify.miniprogramState,
+        data: payloadData,
+      });
+      errcode = Number(res?.errcode ?? -1);
+      ok = errcode === 0;
+      errmsg = ok ? "ok" : String(res?.errmsg || `微信返回错误(${errcode})`);
+      if (errcode === 43101) errmsg = "用户未授权或单次订阅已失效";
+      else if (errcode === 47003) errmsg = "回复通知模板字段格式不匹配";
+    } catch (error) {
+      errmsg = error?.message || "微信推送请求失败";
+    }
+
+    await mutateCatalog((currentStore) => {
+      const data = writableFeedbackData(currentStore, env);
+      const saved = data.items.find((entry) => entry.id === feedbackItem.id);
+      if (saved?.userNotify) {
+        if (ok) {
+          saved.userNotify.notifiedAt = sentAt;
+          saved.userNotify.lastError = "";
+        } else {
+          saved.userNotify.lastError = errmsg;
+        }
+      }
+      data.notify.logs.unshift({
+        id: randomUUID(),
+        direction: "user-reply",
+        feedbackId: feedbackItem.id,
+        subscriberId: `user:${feedbackItem.guestId}`,
+        subscriberLabel: `用户 · ${feedbackItem.nickname || "卷友"}`,
+        ok,
+        errcode,
+        errmsg,
+        createdAt: sentAt,
+      });
+      if (data.notify.logs.length > MAX_NOTIFY_LOGS) {
+        data.notify.logs.length = MAX_NOTIFY_LOGS;
+      }
+    });
+
+    return { attempted: 1, sent: ok ? 1 : 0, failed: ok ? 0 : 1, errcode, errmsg };
+  }
+
   async function updateFeedback({ feedbackId, status, replyText, operator = "admin" }) {
     const id = typeof feedbackId === "string" ? feedbackId.trim() : "";
     if (!id) throw fault(400, "缺少反馈编号。");
@@ -624,7 +784,8 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     if (!nextStatus && cleanedReply) nextStatus = "replied";
     if (!nextStatus && !hasReply) throw fault(400, "请填写回复内容或选择新状态。");
 
-    return await mutateCatalog((store) => {
+    let updatedSnapshot = null;
+    await mutateCatalog((store) => {
       const data = writableFeedbackData(store, env);
       const item = data.items.find((entry) => entry.id === id);
       if (!item) throw fault(404, "找不到这条反馈。");
@@ -648,8 +809,21 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
         operator,
         createdAt: timestamp,
       });
+      updatedSnapshot = structuredClone(item);
       return adminFeedbackView(item);
     });
+
+    const shouldNotifyUser = Boolean(
+      updatedSnapshot?.userNotify?.openid &&
+      !updatedSnapshot.userNotify.notifiedAt &&
+      (updatedSnapshot.status === "replied" || updatedSnapshot.status === "closed" || Boolean(cleanedReply))
+    );
+    if (shouldNotifyUser) {
+      await dispatchUserReplyNotification(updatedSnapshot).catch(() => {});
+      const latest = readFeedbackData(readCatalog(), env).items.find((entry) => entry.id === id);
+      if (latest) return adminFeedbackView(latest);
+    }
+    return adminFeedbackView(updatedSnapshot);
   }
 
   async function deleteFeedback({ feedbackId, operator = "admin" }) {
@@ -704,7 +878,7 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
         throw fault(400, "模板字段映射格式无效。");
       }
       fieldMap = {};
-      for (const field of ["categoryKey", "contentKey", "timeKey", "userKey"]) {
+      for (const field of ["categoryKey", "contentKey", "timeKey", "userKey", "remarkKey"]) {
         const val = typeof input.fieldMap[field] === "string" ? input.fieldMap[field].trim() : "";
         if (val && !TEMPLATE_KEY_RE.test(val)) {
           throw fault(400, `模板字段名无效：${val}`);
@@ -715,6 +889,40 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
         throw fault(400, "请至少保留一个微信订阅模板字段。");
       }
     }
+    const replyNotifyEnabled = input.replyNotifyEnabled !== undefined ? Boolean(input.replyNotifyEnabled) : undefined;
+    let replyTemplateId;
+    if (input.replyTemplateId !== undefined) {
+      const raw = typeof input.replyTemplateId === "string" ? input.replyTemplateId.trim() : "";
+      if (raw && !TEMPLATE_ID_RE.test(raw)) {
+        throw fault(400, "用户回复通知模板 ID 格式无效。");
+      }
+      replyTemplateId = raw;
+    }
+    let replyPage;
+    if (input.replyPage !== undefined) {
+      const raw = typeof input.replyPage === "string" ? input.replyPage.trim() : "";
+      if (raw.length > 160 || INVALID_CONTROLS_RE.test(raw)) throw fault(400, "回复通知跳转页面路径无效。");
+      replyPage = raw || "pages/feedback/feedback?tab=mine";
+    }
+    let replyFieldMap;
+    if (input.replyFieldMap !== undefined) {
+      if (input.replyFieldMap === null) {
+        replyFieldMap = null;
+      } else {
+        if (typeof input.replyFieldMap !== "object" || Array.isArray(input.replyFieldMap)) {
+          throw fault(400, "回复通知模板字段映射格式无效。");
+        }
+        replyFieldMap = {};
+        for (const field of ["categoryKey", "contentKey", "timeKey", "userKey", "remarkKey"]) {
+          const val = typeof input.replyFieldMap[field] === "string" ? input.replyFieldMap[field].trim() : "";
+          if (val && !TEMPLATE_KEY_RE.test(val)) {
+            throw fault(400, `回复通知模板字段名无效：${val}`);
+          }
+          replyFieldMap[field] = val;
+        }
+        if (!Object.values(replyFieldMap).some(Boolean)) replyFieldMap = null;
+      }
+    }
 
     return await mutateCatalog((store) => {
       const data = writableFeedbackData(store, env);
@@ -723,6 +931,10 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
       if (miniprogramState !== undefined) data.notify.miniprogramState = miniprogramState;
       if (page !== undefined) data.notify.page = page;
       if (fieldMap !== undefined) data.notify.fieldMap = fieldMap;
+      if (replyNotifyEnabled !== undefined) data.notify.replyNotifyEnabled = replyNotifyEnabled;
+      if (replyTemplateId !== undefined) data.notify.replyTemplateId = replyTemplateId;
+      if (replyPage !== undefined) data.notify.replyPage = replyPage;
+      if (replyFieldMap !== undefined) data.notify.replyFieldMap = replyFieldMap;
       store.audit ??= [];
       store.audit.unshift({
         id: randomUUID(),
@@ -864,6 +1076,25 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
         throw fault(429, "提交过于频繁，请稍后再试。");
       }
 
+      // 若用户同意接收处理完成微信提醒，软解析其微信 openid（失败不影响反馈正常提交）
+      let resolvedUserNotify = null;
+      const replyCfg = effectiveReplyConfig(initialData.notify);
+      if (input.replySubscribe === true && replyCfg.enabled && typeof input.replyWxCode === "string" && WECHAT_CODE_RE.test(input.replyWxCode)) {
+        try {
+          const openid = await resolveOpenId(input.replyWxCode);
+          resolvedUserNotify = {
+            openid,
+            openidMask: maskOpenId(openid),
+            templateId: replyCfg.templateId,
+            subscribedAt: now(),
+            notifiedAt: null,
+            lastError: "",
+          };
+        } catch {
+          resolvedUserNotify = null;
+        }
+      }
+
       const storedImages = await Promise.all(images.map(async (img) => {
         const { buffer, dataUri, ...meta } = img;
         if (imageStorage.isEnabled()) {
@@ -911,6 +1142,7 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
             status: "pending",
             reply: null,
             notifySummary: null,
+            ...(resolvedUserNotify ? { userNotify: resolvedUserNotify } : {}),
             createdAt: timestamp,
             updatedAt: timestamp,
           };
@@ -964,6 +1196,17 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
         pendingCount: summary.pending,
         total: summary.total,
         reviewEnabled: Boolean(env.ROLLIERANK_REVIEW_TOKEN?.trim()),
+      });
+      return true;
+    }
+
+    // 3.5. 公开订阅消息模板配置（供用户提交反馈时拉起微信「处理完成提醒」订阅授权）
+    if (method === "GET" && pathname === "/api/feedback/notify-config") {
+      const { notify } = readFeedbackData(readCatalog(), env);
+      const replyCfg = effectiveReplyConfig(notify);
+      send(200, {
+        replyNotifyEnabled: replyCfg.enabled,
+        replyTemplateId: replyCfg.enabled ? replyCfg.templateId : "",
       });
       return true;
     }
