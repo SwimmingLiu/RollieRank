@@ -553,6 +553,59 @@ ${footerHtml}
       if (width === 390) {
         await page.screenshot({ path: path.join(visualDir, "feedback-mp-personal-nav-390.png") });
       }
+
+      // Render redesigned "我的反馈" page (replied card with flush warm parchment reply band + pending card)
+      const logoUri = `data:image/png;base64,${readFileSync(path.join(ROOT, "mini-program/assets/rollierank-logo.png")).toString("base64")}`;
+      const thumbUri = pngUri();
+      const mineHtml = renderHtml(
+        `<div class="nav"><div class="nav__inner" style="padding:10px 18px;display:flex;align-items:center;justify-content:space-between;"><img src="${icons.back}" style="width:20px;height:20px;" /><span class="nav__title" style="font-size:17px;font-weight:700;">我的反馈</span><span style="font-size:13px;color:#7a6a55;">写反馈</span></div></div>`,
+        `<div class="fb"><div class="fb__mine"><div class="fb__list">
+          <div class="fb__item">
+            <div class="fb__item-main">
+              <div class="fb__item-head">
+                <span class="fb__item-cat">功能建议</span>
+                <div class="fb__item-status fb__item-status--replied"><div class="fb__item-dot"></div><span>已回复</span></div>
+              </div>
+              <span class="fb__item-content">测试一下提醒功能，希望处理完成后能及时收到通知并看到清晰回复。</span>
+              <div class="fb__item-images"><img class="fb__item-img" src="${thumbUri}" /></div>
+              <div class="fb__item-foot"><span class="fb__item-time num">2026-11-29 16:29</span><span class="fb__item-contact">thesoulears</span></div>
+            </div>
+            <div class="fb__reply">
+              <div class="fb__reply-head">
+                <div class="fb__reply-author"><div class="fb__reply-avatar"><img src="${logoUri}" /></div><span class="fb__reply-title">卷卷小榜回复</span></div>
+                <span class="fb__reply-time num">2026-11-29 16:55</span>
+              </div>
+              <div class="fb__reply-body"><span class="fb__reply-text">测试回复：反馈已处理完成，已接入双向微信服务通知与钉钉群实时提醒，点击卡片可直接回到本页查看详情。</span></div>
+            </div>
+          </div>
+          <div class="fb__item">
+            <div class="fb__item-main">
+              <div class="fb__item-head">
+                <span class="fb__item-cat">功能建议</span>
+                <div class="fb__item-status fb__item-status--pending"><div class="fb__item-dot"></div><span>待处理</span></div>
+              </div>
+              <span class="fb__item-content">测试一下</span>
+              <div class="fb__item-images"><img class="fb__item-img" src="${thumbUri}" /></div>
+              <div class="fb__item-foot"><span class="fb__item-time num">2026-11-29 14:42</span><span class="fb__item-contact">thesoulears</span></div>
+            </div>
+          </div>
+        </div></div></div>`,
+      );
+      await page.setContent(mineHtml, { waitUntil: "load" });
+      const mineMetrics = await page.evaluate(() => {
+        const card = document.querySelector(".fb__item").getBoundingClientRect();
+        const foot = document.querySelector(".fb__item-foot").getBoundingClientRect();
+        const reply = document.querySelector(".fb__reply").getBoundingClientRect();
+        return {
+          overflow: document.documentElement.scrollWidth > window.innerWidth,
+          chronological: foot.bottom <= reply.top + 1,
+          flushWidth: Math.abs(reply.width - (card.width - 2)) <= 2,
+        };
+      });
+      assert.equal(mineMetrics.overflow, false, `feedback mine page overflows at ${width}px`);
+      assert.equal(mineMetrics.chronological, true, `user submit time must appear above official reply at ${width}px`);
+      assert.equal(mineMetrics.flushWidth, true, `reply band must sit flush inside card without box-in-box borders at ${width}px`);
+      await page.screenshot({ path: path.join(visualDir, `feedback-mp-mine-${width}.png`) });
       await page.close();
     }
   } finally {

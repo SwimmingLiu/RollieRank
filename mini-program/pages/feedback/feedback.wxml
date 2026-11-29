@@ -94,35 +94,47 @@
           </view>
           <view wx:elif="{{mine.length}}" class="fb__list">
             <view wx:for="{{mine}}" wx:key="id" class="fb__item">
-              <view class="fb__item-head">
-                <text class="fb__item-cat">{{item.categoryLabel}}</text>
-                <text class="fb__item-status fb__item-status--{{item.status}}">{{item.statusLabel}}</text>
-              </view>
-              <text class="fb__item-content">{{item.content}}</text>
-              <view wx:if="{{item.images.length}}" class="fb__item-images">
-                <image
-                  wx:for="{{item.images}}"
-                  wx:for-item="img"
-                  wx:for-index="imgIndex"
-                  wx:key="imgIndex"
-                  class="fb__item-img"
-                  src="{{img.dataUri}}"
-                  mode="aspectFill"
-                  data-id="{{item.id}}"
-                  data-index="{{imgIndex}}"
-                  bindtap="previewMineImage"
-                />
+              <view class="fb__item-main">
+                <view class="fb__item-head">
+                  <text class="fb__item-cat">{{item.categoryLabel}}</text>
+                  <view class="fb__item-status fb__item-status--{{item.status}}">
+                    <view class="fb__item-dot" />
+                    <text>{{item.statusLabel}}</text>
+                  </view>
+                </view>
+                <text class="fb__item-content">{{item.content}}</text>
+                <view wx:if="{{item.images.length}}" class="fb__item-images">
+                  <image
+                    wx:for="{{item.images}}"
+                    wx:for-item="img"
+                    wx:for-index="imgIndex"
+                    wx:key="imgIndex"
+                    class="fb__item-img"
+                    src="{{img.dataUri}}"
+                    mode="aspectFill"
+                    data-id="{{item.id}}"
+                    data-index="{{imgIndex}}"
+                    bindtap="previewMineImage"
+                  />
+                </view>
+                <view class="fb__item-foot">
+                  <text class="fb__item-time num">{{item.createdAtText}}</text>
+                  <text wx:if="{{item.contact}}" class="fb__item-contact ellipsis">{{item.contact}}</text>
+                </view>
               </view>
               <view wx:if="{{item.reply && item.reply.text}}" class="fb__reply">
                 <view class="fb__reply-head">
-                  <text class="fb__reply-title">回复</text>
-                  <text class="fb__reply-time">{{item.repliedAtText}}</text>
+                  <view class="fb__reply-author">
+                    <view class="fb__reply-avatar">
+                      <image src="/assets/rollierank-logo.png" mode="aspectFit" />
+                    </view>
+                    <text class="fb__reply-title">卷卷小榜回复</text>
+                  </view>
+                  <text class="fb__reply-time num">{{item.repliedAtText}}</text>
                 </view>
-                <text class="fb__reply-text">{{item.reply.text}}</text>
-              </view>
-              <view class="fb__item-foot">
-                <text class="fb__item-time">{{item.createdAtText}}</text>
-                <text wx:if="{{item.contact}}" class="fb__item-contact ellipsis">{{item.contact}}</text>
+                <view class="fb__reply-body">
+                  <text class="fb__reply-text">{{item.reply.text}}</text>
+                </view>
               </view>
             </view>
           </view>
