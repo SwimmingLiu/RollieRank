@@ -1,0 +1,1765 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-28",
+  "searchIndexFile": "search-index.tsv.gz",
+  "catalogs": [
+    {
+      "file": "guokao-2027.json",
+      "source": {
+        "id": "guokao-2027",
+        "label": "中央机关及其直属机构2027年度考试录用公务员招考简章",
+        "exam": "guokao",
+        "year": 2027,
+        "region": "全国",
+        "publisher": "国家公务员局（新华网转载附件）",
+        "sourcePage": "https://www.xinhuanet.com/edu/20261014/b1348cb4596a4d3d95323b5dcb751c6a/c.html",
+        "announcementPage": "https://shanghai.chinatax.gov.cn/tax/xxgk/rsxx/202610/t481763.html",
+        "downloadUrl": "https://www.xinhuanet.com/edu/20261014/b1348cb4596a4d3d95323b5dcb751c6a/20261014b1348cb4596a4d3d95323b5dcb751c6a_07a614f07a9f7f4465a4e3b0b039d112d1.zip",
+        "retrievedAt": "2026-11-14",
+        "fileName": "中央机关及其直属机构2027年度考试录用公务员招考简章.xls",
+        "sha256": "6b3da70baabe31a4a202c6b1179040db7003a956bc85c79cd35e3fb739d9520a",
+        "count": 19426,
+        "sheets": [
+          {
+            "name": "中央党群机关",
+            "headerRow": 2,
+            "count": 99
+          },
+          {
+            "name": "中央国家行政机关（本级）",
+            "headerRow": 2,
+            "count": 312
+          },
+          {
+            "name": "中央国家行政机关省级以下直属机构",
+            "headerRow": 2,
+            "count": 18193
+          },
+          {
+            "name": "中央国家行政机关参照公务员法管理事业单位",
+            "headerRow": 2,
+            "count": 822
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-beijing-2027.json.gz",
+      "source": {
+        "id": "shengkao-beijing-2027",
+        "label": "北京市各级机关2027年度考试录用公务员职位计划表",
+        "exam": "shengkao",
+        "year": 2027,
+        "region": "北京",
+        "publisher": "中共北京市委组织部（北京组工网）",
+        "sourceType": "published",
+        "sourcePage": "https://www.bjdj.gov.cn/article/3000213524.html",
+        "announcementPage": "https://www.bjdj.gov.cn/article/3000213524.html",
+        "downloadUrl": "https://ks3-cn-beijing.ksyun.com/zgw/article/3000213524/content/20261109100727_658.xls",
+        "retrievedAt": "2026-11-28",
+        "fileName": "beijing-2027.xls",
+        "sha256": "eb14beee747b10f1088b136119a9f3fc6f379b5d03488ab037304c4823a26ff9",
+        "count": 1446,
+        "sheets": [
+          {
+            "name": "普通职位",
+            "count": 1287
+          },
+          {
+            "name": "面向退役大学生士兵职位",
+            "count": 93
+          },
+          {
+            "name": "面向乡村振兴协理员等服务基层项目人员职位",
+            "count": 36
+          },
+          {
+            "name": "面向残疾人职位",
+            "count": 14
+          },
+          {
+            "name": "特殊职位",
+            "count": 16
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-tianjin-2027.json.gz",
+      "source": {
+        "id": "shengkao-tianjin-2027",
+        "label": "天津市2027年度考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2027,
+        "region": "天津",
+        "publisher": "天津市公务员局（天津政务网）",
+        "sourceType": "published",
+        "sourcePage": "https://www.tj.gov.cn/zwgk/zfxxgkzl/fdzdgknr/zkly/zk/202611/t20261103_7649185.html",
+        "announcementPage": "https://www.tj.gov.cn/zwgk/zfxxgkzl/fdzdgknr/zkly/zk/202611/t20261103_7649185.html",
+        "downloadUrl": "https://www.tj.gov.cn/zwgk/zfxxgkzl/fdzdgknr/zkly/zk/202611/W020261103587711362896.xlsx",
+        "retrievedAt": "2026-11-28",
+        "fileName": "tianjin-2027.xlsx",
+        "sha256": "0e81649968e46cb634d9634446f67b69d10a426a3aa31972667720a5d56834da",
+        "count": 976,
+        "sheets": [
+          {
+            "name": "Sheet1",
+            "count": 976
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-shanghai-2027.json.gz",
+      "source": {
+        "id": "shengkao-shanghai-2027",
+        "label": "上海市2027年度考试录用公务员招考简章",
+        "exam": "shengkao",
+        "year": 2027,
+        "region": "上海",
+        "publisher": "上海市公务员局",
+        "sourceType": "published",
+        "sourcePage": "https://shacs.gov.cn/recruits/440",
+        "announcementPage": "https://shacs.gov.cn/recruits/440/article/1465",
+        "downloadUrl": "https://shacs.gov.cn/gwyj/api/files/fetch?fid=93e10a70-fb5a-4315-af04-623866145d89",
+        "retrievedAt": "2026-11-28",
+        "fileName": "shanghai-2027.xls",
+        "sha256": "a1b84f5f41acab34dd783624bfecb184bdcab978c7926b84aa465de7aa3f0468",
+        "count": 1091,
+        "sheets": [
+          {
+            "name": "公务员",
+            "count": 531
+          },
+          {
+            "name": "参公",
+            "count": 131
+          },
+          {
+            "name": "行政执法",
+            "count": 354
+          },
+          {
+            "name": "服务基层项目",
+            "count": 24
+          },
+          {
+            "name": "市外办非通用语",
+            "count": 2
+          },
+          {
+            "name": "公安机关特警",
+            "count": 2
+          },
+          {
+            "name": "残疾人",
+            "count": 6
+          },
+          {
+            "name": "警务技术类人民警察",
+            "count": 39
+          },
+          {
+            "name": "高校毕业生退役士兵",
+            "count": 2
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-jiangsu-2027.json.gz",
+      "source": {
+        "id": "shengkao-jiangsu-2027",
+        "label": "江苏省2027年度考试录用公务员职位简介表",
+        "exam": "shengkao",
+        "year": 2027,
+        "region": "江苏",
+        "publisher": "中共江苏省委组织部（江苏先锋网）",
+        "sourceType": "published",
+        "sourcePage": "https://www.jszzb.gov.cn/2027ndkslygwyzt/zkgg/art/2026/art_d8bec4f4afcf4cbaa5842b8b611e504f.html",
+        "announcementPage": "https://www.jszzb.gov.cn/2027ndkslygwyzt/zkgg/art/2026/art_d8bec4f4afcf4cbaa5842b8b611e504f.html",
+        "downloadUrl": "https://www.jszzb.gov.cn/cms_files/filemanager/1349744651/attach/202610/c833fa28fc594a1fa613b5620496781f.zip",
+        "retrievedAt": "2026-11-28",
+        "fileName": "jiangsu-2027-prov.xls",
+        "sha256": "3db1c5de168c58ebe12fc155d6087d21224372c89fbc6792ad8a2e472089eee6",
+        "count": 5725,
+        "sheets": [
+          {
+            "name": "jiangsu-2027-prov·省级机关",
+            "count": 61
+          },
+          {
+            "name": "南通市",
+            "count": 428
+          },
+          {
+            "name": "南京市",
+            "count": 563
+          },
+          {
+            "name": "常州市",
+            "count": 274
+          },
+          {
+            "name": "连云港市",
+            "count": 426
+          },
+          {
+            "name": "镇江市",
+            "count": 259
+          },
+          {
+            "name": "淮安市",
+            "count": 378
+          },
+          {
+            "name": "泰州市",
+            "count": 258
+          },
+          {
+            "name": "扬州市",
+            "count": 404
+          },
+          {
+            "name": "盐城市",
+            "count": 626
+          },
+          {
+            "name": "苏州市",
+            "count": 628
+          },
+          {
+            "name": "宿迁市",
+            "count": 313
+          },
+          {
+            "name": "徐州市",
+            "count": 592
+          },
+          {
+            "name": "无锡市",
+            "count": 349
+          },
+          {
+            "name": "江苏省2027年度考试录用公务员监狱戒毒系统职位简介表·监狱戒毒系统",
+            "count": 166
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-zhejiang-2027.json.gz",
+      "source": {
+        "id": "shengkao-zhejiang-2027",
+        "label": "浙江省各级机关单位2027年度考试录用公务员招考职位一览表",
+        "exam": "shengkao",
+        "year": 2027,
+        "region": "浙江",
+        "publisher": "浙江省公务员局（浙江省公务员考试录用网）",
+        "sourceType": "published",
+        "sourcePage": "http://gwy.zjks.gov.cn/zjgwy/website/init.htm",
+        "announcementPage": "http://gwy.zjks.gov.cn/zjgwy/website/init.htm",
+        "downloadUrl": "http://omwb.oss-cn-beijing.aliyuncs.com/zjgwy2026/ae5a6c06b425b1a80dc26b52ae64c568",
+        "retrievedAt": "2026-11-28",
+        "fileName": "zhejiang-2027.xlsx",
+        "sha256": "524a17367f0bfff9ed8160baa736106d606beb2540e273c724110fac6dc8fd32",
+        "count": 3298,
+        "sheets": [
+          {
+            "name": "综合管理类",
+            "count": 1979
+          },
+          {
+            "name": "行政执法类",
+            "count": 1310
+          },
+          {
+            "name": "专业技术类",
+            "count": 9
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-guangdong-2027.json.gz",
+      "source": {
+        "id": "shengkao-guangdong-2027",
+        "label": "广东省2027年考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2027,
+        "region": "广东",
+        "publisher": "中共广东省委组织部 / 广东省人事考试局",
+        "sourceType": "published",
+        "sourcePage": "https://rsks.gd.gov.cn/wsbs/gwyks/2026/2027gdsk/",
+        "announcementPage": "https://rsks.gd.gov.cn/wsbs/gwyks/2026/2027gdsk/content/post_4973446.html",
+        "downloadUrl": "https://rsks.gd.gov.cn/attachment/0/628/628801/4973446.zip",
+        "retrievedAt": "2026-11-28",
+        "fileName": "guangdong-2027.zip",
+        "sha256": "7243957fa6dcebcc8918f26cb32f7ab6dffb9afe5f530cb42932db68f733dd74",
+        "count": 8211,
+        "sheets": [
+          {
+            "name": "附件1：广东省2027年考试录用公务员职位表·县以上机关",
+            "count": 4254
+          },
+          {
+            "name": "附件1：广东省2027年考试录用公务员职位表·公安",
+            "count": 921
+          },
+          {
+            "name": "附件1：广东省2027年考试录用公务员职位表·法院",
+            "count": 440
+          },
+          {
+            "name": "附件1：广东省2027年考试录用公务员职位表·检察院",
+            "count": 277
+          },
+          {
+            "name": "附件1：广东省2027年考试录用公务员职位表·监狱戒毒",
+            "count": 183
+          },
+          {
+            "name": "附件1：广东省2027年考试录用公务员职位表·乡镇机关",
+            "count": 2136
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-shandong-2027.json.gz",
+      "source": {
+        "id": "shengkao-shandong-2027",
+        "label": "山东省2027年度考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2027,
+        "region": "山东",
+        "publisher": "中共山东省委组织部（灯塔-党建在线）及各地市公务员主管部门",
+        "sourceType": "published",
+        "sourcePage": "https://gwy.sdrsks.org.cn/skbm2027.html",
+        "announcementPage": "https://www.dtdjzx.gov.cn/web/dtdjzx/lygwyzkgg/131234.html",
+        "downloadUrl": "https://dyjyzyk.dtdjzx.gov.cn/zyk-shengnei/uploads/ueditor/file/2026-11-04/3852065468852481734.xlsx",
+        "retrievedAt": "2026-11-28",
+        "fileName": "shandong-2027-prov.xlsx",
+        "sha256": "316541fad8ee7a21b11a573489f3589995e488a7cb540de08aa4914717a68c55",
+        "count": 4073,
+        "sheets": [
+          {
+            "name": "shandong-2027-prov",
+            "count": 210
+          },
+          {
+            "name": "山东_东营_2027职位表",
+            "count": 161
+          },
+          {
+            "name": "山东_临沂_2027职位表·sheet1",
+            "count": 433
+          },
+          {
+            "name": "山东_日照_2027职位表·sheet1",
+            "count": 119
+          },
+          {
+            "name": "山东_泰安_2027职位表·sheet1",
+            "count": 316
+          },
+          {
+            "name": "山东_济南_2027职位表",
+            "count": 537
+          },
+          {
+            "name": "山东_济宁_2027职位表·sheet1",
+            "count": 387
+          },
+          {
+            "name": "山东_滨州_2027职位表·sheet1",
+            "count": 188
+          },
+          {
+            "name": "山东_潍坊_2027职位表",
+            "count": 410
+          },
+          {
+            "name": "山东_烟台_2027职位表·sheet1",
+            "count": 458
+          },
+          {
+            "name": "山东_菏泽_2027职位表",
+            "count": 416
+          },
+          {
+            "name": "山东_青岛_2027职位表",
+            "count": 438
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-sichuan-2027.json.gz",
+      "source": {
+        "id": "shengkao-sichuan-2027",
+        "label": "四川省2027年度公开考试录用公务员职位情况表",
+        "exam": "shengkao",
+        "year": 2027,
+        "region": "四川",
+        "publisher": "中共四川省委组织部 / 四川省人事考试专栏",
+        "sourceType": "published",
+        "sourcePage": "https://www.scpta.com.cn/front/News/List/56",
+        "announcementPage": "https://www.scpta.com.cn/front/News/info/3b4494f2ae4c4cf1a7c793ddde3a4c9f?t=56",
+        "downloadUrl": "https://www.scpta.com.cn/front/download-1c508f3105014993a0cb61cfdb68201b",
+        "retrievedAt": "2026-11-28",
+        "fileName": "sichuan-2027.zip",
+        "sha256": "3c56055e70ab67b7f34bbf5af5dae2e651ef2fb540a4a648acde90bb0d62669e",
+        "count": 4561,
+        "sheets": [
+          {
+            "name": "乐山_公安_乐山市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 16
+          },
+          {
+            "name": "乐山_综合_乐山市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 9
+          },
+          {
+            "name": "乐山_综合_乐山市2027年度市、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·市（州）县乡",
+            "count": 169
+          },
+          {
+            "name": "公安特警_四川省公安机关2027年度公开考试录用特警专业人才职位情况表·特警",
+            "count": 6
+          },
+          {
+            "name": "内江_公安_内江市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 12
+          },
+          {
+            "name": "内江_综合_内江市2027年度公开考试录用公务员（参照管理工作人员）职位情况表·市（州）县乡",
+            "count": 160
+          },
+          {
+            "name": "凉山_公安_凉山州2027年度公开考试录用公务员（人民警察）职位情况表·职位情况表",
+            "count": 16
+          },
+          {
+            "name": "凉山_综合_凉山州2027年度公开考试录用司法行政系统公务员职位情况表·职位情况表",
+            "count": 7
+          },
+          {
+            "name": "凉山_综合_凉山州2027年度州、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·职位情况表",
+            "count": 227
+          },
+          {
+            "name": "南充_公安_南充市2027年度公开考试录用公务员（人民警察）职位情况表·职位情况表",
+            "count": 9
+          },
+          {
+            "name": "南充_综合_南充市2027年度公开考试录用司法行政系统公务员职位情况表·职位情况表",
+            "count": 5
+          },
+          {
+            "name": "南充_综合_南充市2027年度市、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·职位情况表",
+            "count": 127
+          },
+          {
+            "name": "定向考录_四川省2027年度从优秀村（社区）干部、优秀工人农民、服务基层项目人员、事业编制人员、退役军人中考试录用公务员（参照管理工作人员）职位表·定向招考",
+            "count": 276
+          },
+          {
+            "name": "宜宾_公安_宜宾市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 10
+          },
+          {
+            "name": "宜宾_综合_宜宾市2027年度公开考试录用公务员（参照管理工作人员）职位情况表·Sheet0",
+            "count": 178
+          },
+          {
+            "name": "宜宾_综合_宜宾市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 7
+          },
+          {
+            "name": "巴中_公安_巴中市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 14
+          },
+          {
+            "name": "巴中_综合_巴中市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 6
+          },
+          {
+            "name": "巴中_综合_巴中市2027年度市、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·市（州）县乡",
+            "count": 186
+          },
+          {
+            "name": "广元_公安_广元市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 16
+          },
+          {
+            "name": "广元_综合_广元市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 5
+          },
+          {
+            "name": "广元_综合_广元市2027年度市、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·Sheet0",
+            "count": 152
+          },
+          {
+            "name": "广安_公安_广安市2027年度公开考试录用公务员（人民警察）职位情况表·1",
+            "count": 7
+          },
+          {
+            "name": "广安_综合_广安市2027年度公开考试录用司法行政系统公务员职位情况表·1",
+            "count": 4
+          },
+          {
+            "name": "广安_综合_广安市2027年度市、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·1",
+            "count": 181
+          },
+          {
+            "name": "德阳_公安_德阳市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 10
+          },
+          {
+            "name": "德阳_综合_德阳市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 6
+          },
+          {
+            "name": "德阳_综合_德阳市2027年度市、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·sheet1",
+            "count": 124
+          },
+          {
+            "name": "成都_公安_成都市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 51
+          },
+          {
+            "name": "成都_综合_成都市2027年度公开考试录用公务员（参照管理工作人员）职位情况表·Sheet0",
+            "count": 359
+          },
+          {
+            "name": "成都_综合_成都市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 14
+          },
+          {
+            "name": "攀枝花_公安_攀枝花市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 9
+          },
+          {
+            "name": "攀枝花_综合_攀枝花市2027年度公开考试录用公务员（参照管理工作人员）职位情况表·Sheet0",
+            "count": 79
+          },
+          {
+            "name": "攀枝花_综合_攀枝花市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 3
+          },
+          {
+            "name": "法院检察院_四川省检察院系统2027年度公开考试录用公务员职位情况表·检察院系统",
+            "count": 192
+          },
+          {
+            "name": "法院检察院_四川省法院系统2027年度公开考试录用公务员职位情况表·法院系统",
+            "count": 253
+          },
+          {
+            "name": "泸州_公安_泸州市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 13
+          },
+          {
+            "name": "泸州_综合_泸州市2027年度公开考试录用司法行政系统公务员职位情况表·司法局系统",
+            "count": 2
+          },
+          {
+            "name": "泸州_综合_泸州市2027年度市、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·Sheet0",
+            "count": 105
+          },
+          {
+            "name": "甘孜_公安_甘孜州2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 39
+          },
+          {
+            "name": "甘孜_综合_甘孜州2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 7
+          },
+          {
+            "name": "甘孜_综合_甘孜州2027年度州、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·市（州）县乡",
+            "count": 82
+          },
+          {
+            "name": "监狱戒毒_四川省监狱系统、司法行政戒毒系统2027年度公开考试录用公务员（人民警察）职位情况表·监狱、戒毒系统",
+            "count": 227
+          },
+          {
+            "name": "省级机关_四川省2027年度省级机关及其直属机构公开考试录用公务员职位情况表·省直机关（单位）",
+            "count": 40
+          },
+          {
+            "name": "眉山_综合_眉山市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 3
+          },
+          {
+            "name": "眉山_综合_眉山市2027年度市、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·Sheet0",
+            "count": 111
+          },
+          {
+            "name": "绵阳_公安_绵阳市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 11
+          },
+          {
+            "name": "绵阳_综合_绵阳市2027年度公开考试录用公务员（参照管理工作人员）职位情况表·Sheet0",
+            "count": 126
+          },
+          {
+            "name": "绵阳_综合_绵阳市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 6
+          },
+          {
+            "name": "自贡_公安_自贡市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 8
+          },
+          {
+            "name": "自贡_综合_自贡市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 4
+          },
+          {
+            "name": "自贡_综合_自贡市2027年度市、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·Sheet0",
+            "count": 105
+          },
+          {
+            "name": "资阳_公安_资阳市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 8
+          },
+          {
+            "name": "资阳_综合_资阳市2027年度公开考试录用司法行政系统公务员职位情况表·司法局系统",
+            "count": 4
+          },
+          {
+            "name": "资阳_综合_资阳市2027年度市、县、乡公开考试录用公务员（参照管理工作人员）职位情况表",
+            "count": 119
+          },
+          {
+            "name": "达州_公安_达州市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 10
+          },
+          {
+            "name": "达州_综合_达州市2027年度公开考试录用公务员（参照管理工作人员）职位情况表·Sheet0",
+            "count": 237
+          },
+          {
+            "name": "达州_综合_达州市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 11
+          },
+          {
+            "name": "遂宁_公安_遂宁市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 6
+          },
+          {
+            "name": "遂宁_综合_遂宁市2027年度公开考试录用公务员（参照管理工作人员）职位情况表·市（州）县乡",
+            "count": 87
+          },
+          {
+            "name": "遂宁_综合_遂宁市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 3
+          },
+          {
+            "name": "阿坝_公安_阿坝州2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 6
+          },
+          {
+            "name": "阿坝_综合_阿坝州2027年度公开考试录用公务员（参照管理工作人员）职位情况表·市（州）县乡",
+            "count": 102
+          },
+          {
+            "name": "阿坝_综合_阿坝州2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 4
+          },
+          {
+            "name": "雅安_公安_雅安市2027年度公开考试录用公务员（人民警察）职位情况表",
+            "count": 11
+          },
+          {
+            "name": "雅安_综合_雅安市2027年度公开考试录用司法行政系统公务员职位情况表",
+            "count": 4
+          },
+          {
+            "name": "雅安_综合_雅安市2027年度市、县、乡公开考试录用公务员（参照管理工作人员）职位情况表·Sheet0",
+            "count": 155
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-hebei-2026.json.gz",
+      "source": {
+        "id": "shengkao-hebei-2026",
+        "label": "河北省2026年度公务员录用省市县乡四级联考职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "河北",
+        "publisher": "河北省公务员局（河北省人事考试网）",
+        "sourceType": "published",
+        "sourcePage": "https://www.hebpta.com.cn/article?id=13104",
+        "announcementPage": "https://www.hebpta.com.cn/article?id=13104",
+        "downloadUrl": "https://www.hebpta.com.cn:8090/upload/20260130/7b2732e7-502e-4d39-bddc-ea0f749d34af.xlsx",
+        "retrievedAt": "2026-11-28",
+        "fileName": "hebei-2026.xlsx",
+        "sha256": "155279e319b84661886d5ba847ed3e2b8b260652b722d64f878ffd192a65c58e",
+        "count": 6487,
+        "sheets": [
+          {
+            "name": "Sheet1",
+            "count": 6487
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-shanxi-2026.json.gz",
+      "source": {
+        "id": "shengkao-shanxi-2026",
+        "label": "山西省2026年度考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "山西",
+        "publisher": "山西省公务员局（山西省人社厅人事考试专栏）",
+        "sourceType": "published",
+        "sourcePage": "https://rst.shanxi.gov.cn/rsks/gwyks/2026gwyks/202601/t20260119_10042625.shtml",
+        "announcementPage": "https://rst.shanxi.gov.cn/rsks/gwyks/2026gwyks/202601/t20260119_10042625.shtml",
+        "downloadUrl": "https://rst.shanxi.gov.cn/rsks/gwyks/2026gwyks/202601/P020260119611362331143.xls",
+        "retrievedAt": "2026-11-28",
+        "fileName": "shanxi-2026.xls",
+        "sha256": "25c056fcbfae93b605fa8659c88c3cd943439e6f6afca6912d39817100f63d43",
+        "count": 4888,
+        "sheets": [
+          {
+            "name": "省直",
+            "count": 112
+          },
+          {
+            "name": "法院系统",
+            "count": 299
+          },
+          {
+            "name": "检察院系统",
+            "count": 143
+          },
+          {
+            "name": "监狱管理系统",
+            "count": 198
+          },
+          {
+            "name": "太原",
+            "count": 431
+          },
+          {
+            "name": "大同",
+            "count": 344
+          },
+          {
+            "name": "朔州",
+            "count": 203
+          },
+          {
+            "name": "忻州",
+            "count": 325
+          },
+          {
+            "name": "吕梁",
+            "count": 498
+          },
+          {
+            "name": "晋中",
+            "count": 376
+          },
+          {
+            "name": "阳泉",
+            "count": 270
+          },
+          {
+            "name": "长治",
+            "count": 430
+          },
+          {
+            "name": "晋城",
+            "count": 301
+          },
+          {
+            "name": "临汾",
+            "count": 477
+          },
+          {
+            "name": "运城",
+            "count": 481
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-neimenggu-2026.json.gz",
+      "source": {
+        "id": "shengkao-neimenggu-2026",
+        "label": "内蒙古自治区2026年考试录用公务员和工作人员职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "内蒙古",
+        "publisher": "内蒙古自治区党委组织部 / 内蒙古人事考试网",
+        "sourceType": "published",
+        "sourcePage": "http://www.impta.com.cn/dangzhengqungwy/2026122104117.asp",
+        "announcementPage": "http://www.impta.com.cn/dangzhengqungwy/2026122104117.asp",
+        "downloadUrl": "http://www.impta.com.cn/dangzhengqungwy/2026122104117.asp",
+        "retrievedAt": "2026-11-28",
+        "fileName": "neimenggu-2026.xlsx",
+        "sha256": "58b28f3b644762663f9ea9bc0a437a1ca25612f8d634db26ec78db1b16fc0016",
+        "count": 5341,
+        "sheets": [
+          {
+            "name": "普通岗位",
+            "count": 4152
+          },
+          {
+            "name": "公安系统",
+            "count": 413
+          },
+          {
+            "name": "检察院系统",
+            "count": 182
+          },
+          {
+            "name": "法院系统",
+            "count": 366
+          },
+          {
+            "name": "监狱戒毒系统",
+            "count": 160
+          },
+          {
+            "name": "优秀嘎查村社区书记",
+            "count": 68
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-liaoning-2026.json.gz",
+      "source": {
+        "id": "shengkao-liaoning-2026",
+        "label": "辽宁省2026年度考试录用公务员职位信息表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "辽宁",
+        "publisher": "辽宁省公务员局（辽宁人事考试网）",
+        "sourceType": "published",
+        "sourcePage": "https://www.lnrsks.com/html/gwy_zhaokaogonggao/6991.html",
+        "announcementPage": "https://www.lnrsks.com/html/gwy_zhaokaogonggao/6991.html",
+        "downloadUrl": "https://www.lnrsks.com/upfile/2026/20260127102632612.zip",
+        "retrievedAt": "2026-11-28",
+        "fileName": "liaoning-2026.zip",
+        "sha256": "e738eb2030965caf5c7404e816a59655696698666a9a2aa73ef21bfb7cadf133",
+        "count": 5042,
+        "sheets": [
+          {
+            "name": "1.2026年度辽宁省省直机关考试录用公务员职位信息表",
+            "count": 33
+          },
+          {
+            "name": "2.2026年度辽宁省省直参照公务员法管理机关（单位）考试录用工作人员职位信息表",
+            "count": 13
+          },
+          {
+            "name": "1.2026年度沈阳市考试录用公务员职位信息表",
+            "count": 510
+          },
+          {
+            "name": "2.2026年度沈阳市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 30
+          },
+          {
+            "name": "1.2026年度辽阳市考试录用公务员职位信息表",
+            "count": 170
+          },
+          {
+            "name": "2.2026年度辽阳市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 17
+          },
+          {
+            "name": "1.2026年度铁岭市考试录用公务员职位信息表",
+            "count": 309
+          },
+          {
+            "name": "2.2026年度铁岭市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 45
+          },
+          {
+            "name": "1.2026年度朝阳市考试录用公务员职位信息表",
+            "count": 283
+          },
+          {
+            "name": "2.2026年度朝阳市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 68
+          },
+          {
+            "name": "1.2026年度葫芦岛市考试录用公务员职位信息表",
+            "count": 218
+          },
+          {
+            "name": "2.2026年度葫芦岛市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 40
+          },
+          {
+            "name": "1.2026年度大连市考试录用公务员职位信息表",
+            "count": 310
+          },
+          {
+            "name": "2.2026年度大连市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 9
+          },
+          {
+            "name": "1.2026年度鞍山市考试录用公务员职位信息表",
+            "count": 211
+          },
+          {
+            "name": "2.2026年度鞍山市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 33
+          },
+          {
+            "name": "1.2026年度抚顺市考试录用公务员职位信息表",
+            "count": 236
+          },
+          {
+            "name": "2.2026年度抚顺市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 20
+          },
+          {
+            "name": "1.2026年度本溪市考试录用公务员职位信息表",
+            "count": 175
+          },
+          {
+            "name": "2.2026年度本溪市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 10
+          },
+          {
+            "name": "1.2026年度丹东市考试录用公务员职位信息表",
+            "count": 170
+          },
+          {
+            "name": "2.2026年度丹东市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 18
+          },
+          {
+            "name": "1.2026年度锦州市考试录用公务员职位信息表",
+            "count": 299
+          },
+          {
+            "name": "2.2026年度锦州市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 14
+          },
+          {
+            "name": "1.2026年度营口市考试录用公务员职位信息表",
+            "count": 216
+          },
+          {
+            "name": "2.2026年度营口市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 20
+          },
+          {
+            "name": "1.2026年度阜新市考试录用公务员职位信息表",
+            "count": 151
+          },
+          {
+            "name": "2.2026年度阜新市考试录用参照公务员法管理机关（单位）工作人员职位信息表",
+            "count": 29
+          },
+          {
+            "name": "2026年度辽宁省沈抚改革创新示范区考试录用公务员（参照公务员法管理单位工作人员）职位信息表",
+            "count": 11
+          },
+          {
+            "name": "2026年度辽宁省公安系统考试录用公务员职位信息表",
+            "count": 473
+          },
+          {
+            "name": "2026年度辽宁省法院系统考试录用公务员职位信息表",
+            "count": 411
+          },
+          {
+            "name": "2026年度辽宁省检察院系统考试录用公务员职位信息表",
+            "count": 223
+          },
+          {
+            "name": "2026年度辽宁省监狱戒毒系统考试录用公务员职位信息表",
+            "count": 267
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-jilin-2026.json.gz",
+      "source": {
+        "id": "shengkao-jilin-2026",
+        "label": "吉林省2026年度各级机关考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "吉林",
+        "publisher": "吉林省公务员局（集安市人民政府政务公开专栏原件）",
+        "sourceType": "published",
+        "sourcePage": "https://www.jilinja.gov.cn/zwgk/gwykl/202604/t20260424_771723.html",
+        "announcementPage": "https://www.jilinja.gov.cn/zwgk/gwykl/202604/t20260424_771723.html",
+        "downloadUrl": "https://www.jilinja.gov.cn/zwgk/gwykl/202604/W020260424359700260324.xls",
+        "retrievedAt": "2026-11-28",
+        "fileName": "jilin-2026.zip",
+        "sha256": "5efbc40b28a3fe61c224b3990a3c58b3826fdec217d98cbf45dcaa5106c6e623",
+        "count": 4105,
+        "sheets": [
+          {
+            "name": "01-2026年度吉林省省直机关（系统）考试录用公务员职位与报考资格条件一览表·省直",
+            "count": 1565
+          },
+          {
+            "name": "02-2026年度长春市各级机关考试录用公务员职位与报考资格条件一览表·长春",
+            "count": 550
+          },
+          {
+            "name": "03-2026年度吉林市各级机关考试录用公务员职位与报考资格条件一览表·吉林",
+            "count": 433
+          },
+          {
+            "name": "04-2026年度四平市各级机关考试录用公务员职位与报考资格条件一览表·四平",
+            "count": 217
+          },
+          {
+            "name": "05-2026年度辽源市各级机关考试录用公务员职位与报考资格条件一览表·辽源",
+            "count": 104
+          },
+          {
+            "name": "06-2026年度通化市各级机关考试录用公务员职位与报考资格条件一览表·通化",
+            "count": 199
+          },
+          {
+            "name": "07-2026年度白山市各级机关考试录用公务员职位与报考资格条件一览表·白山",
+            "count": 237
+          },
+          {
+            "name": "08-2026年度松原市各级机关考试录用公务员职位与报考资格条件一览表·松原",
+            "count": 236
+          },
+          {
+            "name": "09-2026年度白城市各级机关考试录用公务员职位与报考资格条件一览表·白城",
+            "count": 293
+          },
+          {
+            "name": "10-2026年度延边州各级机关考试录用公务员职位与报考资格条件一览表·延边",
+            "count": 271
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-heilongjiang-2026.json.gz",
+      "source": {
+        "id": "shengkao-heilongjiang-2026",
+        "label": "黑龙江省2026年度各级机关考试录用公务员招考计划",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "黑龙江",
+        "publisher": "黑龙江省公务员局（黑龙江省公务员考试网）",
+        "sourceType": "published",
+        "sourcePage": "https://www.hljsgwy.org.cn/tyzpwb/",
+        "announcementPage": "https://www.hljsgwy.org.cn/tyzpwb/",
+        "downloadUrl": "http://ouma-oss-sdgwy2019-qy.oss-cn-beijing.aliyuncs.com/hljgwy2026/b5a81762166baceba3faea6186e94923",
+        "retrievedAt": "2026-11-28",
+        "fileName": "heilongjiang-2026-provcity.xls",
+        "sha256": "ccc6dab4a0e0c6fe7a737336f680637d8d9e5eccde776b292c72312ef71062ac",
+        "count": 5460,
+        "sheets": [
+          {
+            "name": "heilongjiang-2026-provcity",
+            "count": 841
+          },
+          {
+            "name": "heilongjiang-2026-countytown",
+            "count": 3102
+          },
+          {
+            "name": "heilongjiang-2026-lawenf",
+            "count": 1505
+          },
+          {
+            "name": "heilongjiang-2026-village",
+            "count": 12
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-anhui-2026.json.gz",
+      "source": {
+        "id": "shengkao-anhui-2026",
+        "label": "安徽省2026年度考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "安徽",
+        "publisher": "中共安徽省委组织部（安徽先锋网）",
+        "sourceType": "published",
+        "sourcePage": "https://www.ahxf.gov.cn/Home/List/247",
+        "announcementPage": "https://www.ahxf.gov.cn/Home/Content/1186069?ClassId=247",
+        "downloadUrl": "https://file.ahxf.gov.cn/upload/file/20260115/6390406657052793418095909.xls",
+        "retrievedAt": "2026-11-28",
+        "fileName": "anhui-2026-prov.xls",
+        "sha256": "b881e425a4b1070d34c98d1f2004ff62237e38530d43dc477d1560db953af2ce",
+        "count": 3784,
+        "sheets": [
+          {
+            "name": "anhui-2026-prov·安徽省",
+            "count": 240
+          },
+          {
+            "name": "亳州市2026年度考试录用公务员职位表·亳州市",
+            "count": 214
+          },
+          {
+            "name": "六安市2026年度考试录用公务员职位表·六安市",
+            "count": 232
+          },
+          {
+            "name": "合肥市2026年度考试录用公务员职位表·合肥市",
+            "count": 378
+          },
+          {
+            "name": "安庆市2026年度考试录用公务员职位表·安庆市",
+            "count": 353
+          },
+          {
+            "name": "宣城市2026年度考试录用公务员职位表·宣城市",
+            "count": 239
+          },
+          {
+            "name": "宿州市2026年度考试录用公务员职位表·宿州市",
+            "count": 265
+          },
+          {
+            "name": "池州市2026年度考试录用公务员职位表·池州市",
+            "count": 187
+          },
+          {
+            "name": "淮北市2026年度考试录用公务员职位表·淮北市",
+            "count": 117
+          },
+          {
+            "name": "淮南市2026年度考试录用公务员职位表·淮南市",
+            "count": 252
+          },
+          {
+            "name": "滁州市2026年度考试录用公务员职位表·滁州市",
+            "count": 226
+          },
+          {
+            "name": "芜湖市2026年度考试录用公务员职位表·芜湖市",
+            "count": 189
+          },
+          {
+            "name": "蚌埠市2026年度考试录用公务员职位表·蚌埠市",
+            "count": 164
+          },
+          {
+            "name": "铜陵市2026年度考试录用公务员职位表·铜陵市",
+            "count": 198
+          },
+          {
+            "name": "阜阳市2026年度考试录用公务员职位表·阜阳市",
+            "count": 189
+          },
+          {
+            "name": "马鞍山市2026年度考试录用公务员职位表·马鞍山市",
+            "count": 154
+          },
+          {
+            "name": "黄山市2026年度考试录用公务员职位表·黄山市",
+            "count": 187
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-jiangxi-2026.json.gz",
+      "source": {
+        "id": "shengkao-jiangxi-2026",
+        "label": "江西省2026年度考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "江西",
+        "publisher": "中共江西省委组织部 / 江西省人事考试中心",
+        "sourceType": "published",
+        "sourcePage": "http://www.jxpta.com/jxsrskszx/lpylks/index.html",
+        "announcementPage": "http://www.jxpta.com/jxsrskszx/lpylks/pc/content/content_2013780769257484288.html",
+        "downloadUrl": "http://www.jxpta.com/jxsrskszx/lpylks/2013780769257484288/bXTe8CXt.rar",
+        "retrievedAt": "2026-11-28",
+        "fileName": "jiangxi-2026.xls",
+        "sha256": "da171f07129445a5013a982bc9ae786d5ecb0f0b1890976fc3ba905c99b015b0",
+        "count": 4409,
+        "sheets": [
+          {
+            "name": "职位表",
+            "count": 4409
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-henan-2026.json.gz",
+      "source": {
+        "id": "shengkao-henan-2026",
+        "label": "河南省2026年度统一考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "河南",
+        "publisher": "中共河南省委组织部 / 河南省人事考试中心",
+        "sourceType": "published",
+        "sourcePage": "http://www.hnrsks.com/sitesources/hnsrskszx/page_pc/hnstykslygwyzl/dnzkgg/list1.html",
+        "announcementPage": "http://www.hnrsks.com/sitesources/hnsrskszx/page_pc/hnstykslygwyzl/dnzkgg/article197f077a15884b4dbfa18ee21e68319f.html",
+        "downloadUrl": "http://www.hnrsks.com/sitesources/hnsrskszx/upload/202601/20260104161140859.xlsx",
+        "retrievedAt": "2026-11-28",
+        "fileName": "henan-2026.xlsx",
+        "sha256": "9b776a5204ef922c26e4de6c41f8e8806e65a687374fa79afe1b289786461e40",
+        "count": 7509,
+        "sheets": [
+          {
+            "name": "省辖市以下",
+            "count": 7160
+          },
+          {
+            "name": "省直机关",
+            "count": 349
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-hubei-2026.json.gz",
+      "source": {
+        "id": "shengkao-hubei-2026",
+        "label": "湖北省2026年度省市县乡考试录用公务员招考职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "湖北",
+        "publisher": "湖北省公务员局（政府政务公开原件）",
+        "sourceType": "published",
+        "sourcePage": "https://fgw.ezhou.gov.cn/lzhxxgk_4613/xxgkml/zkly/202601/t20260113_745910.html",
+        "announcementPage": "https://fgw.ezhou.gov.cn/lzhxxgk_4613/xxgkml/zkly/202601/t20260113_745910.html",
+        "downloadUrl": "https://fgw.ezhou.gov.cn/lzhxxgk_4613/xxgkml/zkly/202601/P020260113332818948138.xlsx",
+        "retrievedAt": "2026-11-28",
+        "fileName": "hubei-2026.xlsx",
+        "sha256": "f53c9d49e6b5c4f0305c3cecb698576943b788963d869931bba4d09cc6648eb8",
+        "count": 5224,
+        "sheets": [
+          {
+            "name": "省直机关",
+            "count": 129
+          },
+          {
+            "name": "市州、直管市、神农架林区",
+            "count": 4683
+          },
+          {
+            "name": "省监狱、戒毒系统",
+            "count": 264
+          },
+          {
+            "name": "全省法官、检察官助理职位",
+            "count": 148
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-hunan-2026.json.gz",
+      "source": {
+        "id": "shengkao-hunan-2026",
+        "label": "湖南省2026年考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "湖南",
+        "publisher": "湖南省公务员局（红星网）",
+        "sourceType": "published",
+        "sourcePage": "https://www.hxw.gov.cn/channel/20650_2.html",
+        "announcementPage": "https://www.hxw.gov.cn/content/2026/01/13/14851200.html",
+        "downloadUrl": "https://img.hxw.gov.cn/2026/01-13/c8bf0670-4ac0-4d1b-acc8-5c2c06849917.xlsx",
+        "retrievedAt": "2026-11-28",
+        "fileName": "hunan-2026.xlsx",
+        "sha256": "ba270290809e7651403dbfd0a370e606caa798c9e87424ef26d4deb5f4ab3402",
+        "count": 7080,
+        "sheets": [
+          {
+            "name": "省直机关及直属单位",
+            "count": 345
+          },
+          {
+            "name": "市州及以下机关",
+            "count": 4424
+          },
+          {
+            "name": "法院系统",
+            "count": 461
+          },
+          {
+            "name": "检察院系统",
+            "count": 304
+          },
+          {
+            "name": "公安系统",
+            "count": 368
+          },
+          {
+            "name": "综合行政执法队伍",
+            "count": 1178
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-guangxi-2026.json.gz",
+      "source": {
+        "id": "shengkao-guangxi-2026",
+        "label": "广西壮族自治区2026年度考试录用公务员职位计划表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "广西",
+        "publisher": "广西壮族自治区公务员局 / 广西人事考试院",
+        "sourceType": "published",
+        "sourcePage": "https://www.gxpta.com.cn/ksxm/gwyzlks/gx2026ndkslygwyxdszt/2026ngwygg/",
+        "announcementPage": "https://www.gxpta.com.cn/ksxm/gwyzlks/gx2026ndkslygwyxdszt/2026ngwygg/t13229.html",
+        "downloadUrl": "https://www.gxpta.com.cn/ksxm/gwyzlks/gx2026ndkslygwyxdszt/2026ngwygg/P020260118397898449695.xlsx",
+        "retrievedAt": "2026-11-28",
+        "fileName": "guangxi-2026.xlsx",
+        "sha256": "cda69663db6eb4d37f82074deb319ba806c7c6fbea68d5bd2d42a25dd36bd9aa",
+        "count": 3358,
+        "sheets": [
+          {
+            "name": "区直",
+            "count": 338
+          },
+          {
+            "name": "南宁",
+            "count": 370
+          },
+          {
+            "name": "柳州",
+            "count": 281
+          },
+          {
+            "name": "桂林",
+            "count": 457
+          },
+          {
+            "name": "梧州",
+            "count": 169
+          },
+          {
+            "name": "北海",
+            "count": 117
+          },
+          {
+            "name": "防城港",
+            "count": 109
+          },
+          {
+            "name": "钦州",
+            "count": 103
+          },
+          {
+            "name": "贵港",
+            "count": 99
+          },
+          {
+            "name": "玉林",
+            "count": 218
+          },
+          {
+            "name": "百色",
+            "count": 231
+          },
+          {
+            "name": "贺州",
+            "count": 135
+          },
+          {
+            "name": "河池",
+            "count": 297
+          },
+          {
+            "name": "来宾",
+            "count": 220
+          },
+          {
+            "name": "崇左",
+            "count": 214
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-hainan-2026.json.gz",
+      "source": {
+        "id": "shengkao-hainan-2026",
+        "label": "海南省2026年度考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "海南",
+        "publisher": "中共海南省委组织部（南海先锋网）",
+        "sourceType": "published",
+        "sourcePage": "https://www.nanhaixf.gov.cn/",
+        "announcementPage": "https://www.nanhaixf.gov.cn/",
+        "downloadUrl": "https://www.nanhaixf.gov.cn/uploads/1/file/2026/01/20260115103924732_i2oefyac89ua.xls",
+        "retrievedAt": "2026-11-28",
+        "fileName": "hainan-2026.xls",
+        "sha256": "0ed11ed741739589ee09cfd8c101298cdf74d3090a394af28cbb995a9ce80155",
+        "count": 1098,
+        "sheets": [
+          {
+            "name": "职位表",
+            "count": 1098
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-chongqing-2026.json.gz",
+      "source": {
+        "id": "shengkao-chongqing-2026",
+        "label": "重庆市2026年度考试录用公务员职位计划表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "重庆",
+        "publisher": "中共重庆市委组织部 / 重庆市人力资源和社会保障局",
+        "sourceType": "published",
+        "sourcePage": "https://rlsbj.cq.gov.cn/ywzl/rsks/",
+        "announcementPage": "https://rlsbj.cq.gov.cn/ztzl/zqs2020ndkslygwyzl/gwyks2026/202601/t20260115_15323576.html",
+        "downloadUrl": "https://rlsbj.cq.gov.cn/ztzl/zqs2020ndkslygwyzl/gwyks2026/202601/P020260115741647496249.xlsx",
+        "retrievedAt": "2026-11-28",
+        "fileName": "chongqing-2026.xlsx",
+        "sha256": "8416e80ef0d52d6403bbdf13819dc47971e46a9ec7dced3b98ea677ba377aee9",
+        "count": 3223,
+        "sheets": [
+          {
+            "name": "职位计划表",
+            "count": 3223
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-guizhou-2026.json.gz",
+      "source": {
+        "id": "shengkao-guizhou-2026",
+        "label": "贵州省2026年度省、市、县、乡四级机关考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "贵州",
+        "publisher": "贵州省公务员局（贵州党建云 / 贵州人事考试信息网）",
+        "sourceType": "published",
+        "sourcePage": "https://www.gzzzb.gov.cn/tzgg/20260116/20260116_860640.shtml",
+        "announcementPage": "https://www.gzzzb.gov.cn/tzgg/20260116/20260116_860640.shtml",
+        "downloadUrl": "https://www.gzzzb.gov.cn/visit/035b9b7f558e4714192516c70b46e663236c6a8e1a8ded59b4c976a165c0bb8c.xls",
+        "retrievedAt": "2026-11-28",
+        "fileName": "guizhou-2026.zip",
+        "sha256": "e2bfa71739bd37448b85ce37d0cb4b4139c6335aea80e63d65c67a81aa771e13",
+        "count": 4149,
+        "sheets": [
+          {
+            "name": "2.贵州省2026年度省、市、县、乡四级机关统一面向社会公开招录公务员职位表·公务员职位表",
+            "count": 3616
+          },
+          {
+            "name": "3.贵州省2026年度省、市、县、乡四级机关统一面向社会公开招录人民警察职位表·人民警察职位表",
+            "count": 533
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-yunnan-2026.json.gz",
+      "source": {
+        "id": "shengkao-yunnan-2026",
+        "label": "云南省2026年度考试录用公务员招考简章",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "云南",
+        "publisher": "云南省公务员局（云岭先锋网）",
+        "sourceType": "published",
+        "sourcePage": "https://ylxf.1237125.cn/Html/News/2026/1/30/501741.html",
+        "announcementPage": "https://ylxf.1237125.cn/Html/News/2026/1/30/501739.html",
+        "downloadUrl": "https://ylxf.1237125.cn/Uploads/files/2026-02-04/f775689fb28e40069b78b3a4fec13f4e.xlsx",
+        "retrievedAt": "2026-11-28",
+        "fileName": "yunnan-2026.xlsx",
+        "sha256": "0b15c102bc52e5036f0c62df5172cc4957e52712abb53c785f4defbb448a460e",
+        "count": 6940,
+        "sheets": [
+          {
+            "name": "云南省2026年度考试录用公务员招考简章",
+            "count": 6940
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-xizang-2026.json.gz",
+      "source": {
+        "id": "shengkao-xizang-2026",
+        "label": "西藏自治区2026年高校毕业生公开考录公务员职位信息表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "西藏",
+        "publisher": "西藏自治区人力资源和社会保障厅",
+        "sourceType": "published",
+        "sourcePage": "https://hrss.xizang.gov.cn/xwzx/tzgg/202512/t20251202_512168.html",
+        "announcementPage": "https://hrss.xizang.gov.cn/xwzx/tzgg/202512/t20251202_512168.html",
+        "downloadUrl": "https://ncstatic.clewm.net/rsrc/2025/1202/12/19cbfff4a1cdf2fd3d40b738d823ec5c.et",
+        "retrievedAt": "2026-11-28",
+        "fileName": "xizang-2026.xls",
+        "sha256": "d703bc13d51b96cbf1f1a15fbdcbcc78ac84f32c5a0fb787d2eb365e5cc771e4",
+        "count": 428,
+        "sheets": [
+          {
+            "name": "sheet1",
+            "count": 428
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-shaanxi-2026.json.gz",
+      "source": {
+        "id": "shengkao-shaanxi-2026",
+        "label": "陕西省2026年统一考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "陕西",
+        "publisher": "陕西省公务员局（陕西省人民政府门户网站）",
+        "sourceType": "published",
+        "sourcePage": "https://www.shaanxi.gov.cn/xw/ztzl/zxzt/zkzl/2026/2026/202601/t20260126_3607914.html",
+        "announcementPage": "https://www.shaanxi.gov.cn/xw/ztzl/zxzt/zkzl/2026/2026/202601/t20260126_3607914.html",
+        "downloadUrl": "https://www.shaanxi.gov.cn/xw/ztzl/zxzt/zkzl/2026/2026/202601/t20260126_3607914.html",
+        "retrievedAt": "2026-11-28",
+        "fileName": "shaanxi-2026.xlsx",
+        "sha256": "8652bac09dec08fa13eab7c349fbf9b8ae24b519133632ec256191d1961bc973",
+        "count": 4073,
+        "sheets": [
+          {
+            "name": "西安市",
+            "count": 423
+          },
+          {
+            "name": "宝鸡市",
+            "count": 710
+          },
+          {
+            "name": "咸阳市",
+            "count": 281
+          },
+          {
+            "name": "铜川市",
+            "count": 180
+          },
+          {
+            "name": "渭南市",
+            "count": 342
+          },
+          {
+            "name": "延安市",
+            "count": 243
+          },
+          {
+            "name": "榆林市",
+            "count": 370
+          },
+          {
+            "name": "汉中市",
+            "count": 507
+          },
+          {
+            "name": "安康市",
+            "count": 491
+          },
+          {
+            "name": "商洛市",
+            "count": 296
+          },
+          {
+            "name": "杨凌示范区",
+            "count": 5
+          },
+          {
+            "name": "省垂直管理系统",
+            "count": 135
+          },
+          {
+            "name": "省直部门",
+            "count": 90
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-gansu-2026.json.gz",
+      "source": {
+        "id": "shengkao-gansu-2026",
+        "label": "甘肃省2026年度考试录用机关公务员和参公人员职位简表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "甘肃",
+        "publisher": "中共甘肃省委组织部（甘肃组工网）",
+        "sourceType": "published",
+        "sourcePage": "http://www.gszg.gov.cn/20260130/63be26d75f2f4f85afc576e8b887df9a/c.html",
+        "announcementPage": "http://www.gszg.gov.cn/20260130/63be26d75f2f4f85afc576e8b887df9a/c.html",
+        "downloadUrl": "http://www.gszg.gov.cn/20260130/63be26d75f2f4f85afc576e8b887df9a/2026013063be26d75f2f4f85afc576e8b887df9a_497e5ddc0d360048d3b033056f33d74b71.xls",
+        "retrievedAt": "2026-11-28",
+        "fileName": "gansu-2026.xls",
+        "sha256": "cb173af7290a4d039b3d3686cac20a583b22474ad871f23a8f0697789ea9494f",
+        "count": 4600,
+        "sheets": [
+          {
+            "name": "市州职位简表",
+            "count": 4375
+          },
+          {
+            "name": "省直职位简表",
+            "count": 225
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-qinghai-2026.json.gz",
+      "source": {
+        "id": "shengkao-qinghai-2026",
+        "label": "青海省2026年度考试录用公务员职位计划表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "青海",
+        "publisher": "青海省公务员局（青海省人事考试信息网）",
+        "sourceType": "published",
+        "sourcePage": "http://www.qhpta.com/ncms/gwyks.shtml",
+        "announcementPage": "http://www.qhpta.com/ncms/article_86763f6eab886098d81ac276fa2a417f.shtml",
+        "downloadUrl": "http://www.qhpta.com/ncms/gwyks.shtml",
+        "retrievedAt": "2026-11-28",
+        "fileName": "qinghai-2026.xlsx",
+        "sha256": "e7decfb290e1bf14ef45ba99114a5dbab6123731af450b898aa8343a6aed4815",
+        "count": 1466,
+        "sheets": [
+          {
+            "name": "普通公务员",
+            "count": 1061
+          },
+          {
+            "name": "公安人民警察",
+            "count": 259
+          },
+          {
+            "name": "法检司法辅助",
+            "count": 146
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-ningxia-2026.json.gz",
+      "source": {
+        "id": "shengkao-ningxia-2026",
+        "label": "宁夏回族自治区2026年考试录用公务员职位一览表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "宁夏",
+        "publisher": "宁夏回族自治区公务员局（宁夏人事考试中心）",
+        "sourceType": "published",
+        "sourcePage": "https://www.nxpta.com/gwyks/202601/t20260129_5081500.html",
+        "announcementPage": "https://www.nxpta.com/gwyks/202601/t20260129_5081500.html",
+        "downloadUrl": "https://www.nxpta.com/gwyks/202601/W020260129531475554020.xls",
+        "retrievedAt": "2026-11-28",
+        "fileName": "ningxia-2026.xls",
+        "sha256": "2b711377a4e7c416ce7cb52deb94e769a5d5c24b1061913a06b35f6255113d57",
+        "count": 757,
+        "sheets": [
+          {
+            "name": "Sheet1",
+            "count": 757
+          }
+        ]
+      }
+    },
+    {
+      "file": "shengkao-xinjiang-2026.json.gz",
+      "source": {
+        "id": "shengkao-xinjiang-2026",
+        "label": "新疆维吾尔自治区2026年度面向社会公开考试录用公务员职位表",
+        "exam": "shengkao",
+        "year": 2026,
+        "region": "新疆",
+        "publisher": "新疆维吾尔自治区公务员局（新疆人社厅官网）",
+        "sourceType": "published",
+        "sourcePage": "https://rst.xinjiang.gov.cn/xjrst/c112487/202602/4e88e7fdf39f4faca7451ca207215388.shtml",
+        "announcementPage": "https://rst.xinjiang.gov.cn/xjrst/c112487/202602/4e88e7fdf39f4faca7451ca207215388.shtml",
+        "downloadUrl": "https://rst.xinjiang.gov.cn/xjrst/c112487/202602/4e88e7fdf39f4faca7451ca207215388/files/%E9%99%84%E4%BB%B61%EF%BC%9A%E6%96%B0%E7%96%86%E7%BB%B4%E5%90%BE%E5%B0%94%E8%87%AA%E6%B2%BB%E5%8C%BA2026%E5%B9%B4%E5%BA%A6%E9%9D%A2%E5%90%91%E7%A4%BE%E4%BC%9A%E5%85%AC%E5%BC%80%E8%80%83%E8%AF%95%E5%BD%95%E7%94%A8%E5%85%AC%E5%8A%A1%E5%91%98%E8%81%8C%E4%BD%8D%E8%A1%A8.xls",
+        "retrievedAt": "2026-11-28",
+        "fileName": "xinjiang-2026.xls",
+        "sha256": "a1cc46475be15ab8e7c1657068857427f209d4ffb0880ea49e052c81fdebd3bb",
+        "count": 3010,
+        "sheets": [
+          {
+            "name": "自治区区级机关",
+            "count": 211
+          },
+          {
+            "name": "乌鲁木齐市",
+            "count": 347
+          },
+          {
+            "name": "伊犁州",
+            "count": 351
+          },
+          {
+            "name": "塔城地区",
+            "count": 239
+          },
+          {
+            "name": "阿勒泰地区",
+            "count": 204
+          },
+          {
+            "name": "克拉玛依市",
+            "count": 67
+          },
+          {
+            "name": "博州",
+            "count": 62
+          },
+          {
+            "name": "昌吉州",
+            "count": 190
+          },
+          {
+            "name": "哈密市",
+            "count": 108
+          },
+          {
+            "name": "吐鲁番市",
+            "count": 133
+          },
+          {
+            "name": "巴州",
+            "count": 225
+          },
+          {
+            "name": "阿克苏地区",
+            "count": 202
+          },
+          {
+            "name": "克州",
+            "count": 66
+          },
+          {
+            "name": "喀什地区",
+            "count": 492
+          },
+          {
+            "name": "和田地区",
+            "count": 113
+          }
+        ]
+      }
+    }
+  ]
+}

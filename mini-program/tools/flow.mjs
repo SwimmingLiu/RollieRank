@@ -702,7 +702,7 @@ if (cells[0]) {
   const provincial = await waitForData(picker, data => !data.loading);
   const examTrack = await elementBox(await picker.$(".positions__exam-tabs"));
   const examTab = await elementBox(await picker.$('.positions__exam[data-exam="shengkao"]'));
-  check("省考目录为空时显示空态且标签不溢出", !provincial.options.length && provincial.emptyText === "暂无省考岗位目录" &&
+  check("省考目录已加载且标签不溢出", provincial.level === "source" && provincial.options.length > 0 &&
     examTrack && examTab && examTab.left + examTab.width <= examTrack.left + examTrack.width + 1);
   await shot("16a-positions-provincial");
   await tap(picker, '.positions__exam[data-exam="guokao"]', "切换国考来源");
