@@ -715,12 +715,20 @@ test("DingTalk custom robot webhook validates host (SSRF guard), signs HMAC-SHA2
   assert.ok(signed.searchParams.get("sign")?.length > 20);
 
   const md = buildDingtalkFeedbackMessage(
-    { category: "bug", nickname: "卷友甲", contact: "wx123", content: "测试钉钉提醒", createdAt: Date.UTC(2026, 10, 29, 7, 0) },
+    {
+      category: "bug",
+      nickname: "卷友甲",
+      contact: "wx123",
+      content: "测试钉钉提醒",
+      images: [{ url: "https://rollie-rank-oss.swimmingliu.cn/feedback/demo-1.jpg", alt: "反馈截图 1" }],
+      createdAt: Date.UTC(2026, 10, 29, 7, 0),
+    },
     { env: { ROLLIERANK_ENVIRONMENT: "test" } },
   );
   assert.equal(md.msgtype, "markdown");
   assert.match(md.markdown.title, /卷卷小榜/);
   assert.match(md.markdown.text, /测试钉钉提醒/);
+  assert.match(md.markdown.text, /!\[反馈截图 1\]\(https:\/\/rollie-rank-oss\.swimmingliu\.cn\/feedback\/demo-1\.jpg\)/);
 
   const dingtalkCalls = [];
   const mockFetch = async (url, init = {}) => {
@@ -763,18 +771,27 @@ test("DingTalk custom robot webhook validates host (SSRF guard), signs HMAC-SHA2
     assert.equal(testRes.status, 200);
     assert.equal(testRes.data.sent, 1);
 
-    // Real feedback submission pushes to DingTalk even with zero WeChat subscribers
+    // Real feedback submission with screenshot pushes image Markdown + signed media URL to DingTalk
     const fb = await srv.request("/api/feedback", {
       guestId: "guest_dingtalk_001",
       nickname: "钉钉测试用户",
       category: "suggestion",
       content: "省考岗位很好用",
+      images: [{ dataUri: pngUri(), alt: "反馈截图 1" }],
     });
     assert.equal(fb.status, 200);
     assert.equal(fb.data.notified.sent, 1);
     assert.equal(dingtalkCalls.length, 2);
     assert.ok(dingtalkCalls[1].url.searchParams.get("sign"));
     assert.match(dingtalkCalls[1].body.markdown.text, /省考岗位很好用/);
+    const imgMatch = dingtalkCalls[1].body.markdown.text.match(/!\[反馈截图 1\]\((https?:\/\/[^\s)]+)\)/);
+    assert.ok(imgMatch, "DingTalk markdown must include inline image link");
+    const mediaPath = new URL(imgMatch[1]).pathname + new URL(imgMatch[1]).search;
+    const mediaOk = await fetch(`${srv.baseUrl}${mediaPath}`);
+    assert.equal(mediaOk.status, 200);
+    assert.equal(mediaOk.headers.get("content-type"), "image/png");
+    const mediaBad = await fetch(`${srv.baseUrl}${new URL(imgMatch[1]).pathname}?sig=${"0".repeat(32)}`);
+    assert.equal(mediaBad.status, 403);
   } finally {
     await srv.close();
   }

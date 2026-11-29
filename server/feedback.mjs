@@ -180,13 +180,60 @@ export function signDingtalkWebhookUrl(webhook, secret, timestamp = Date.now()) 
   return url.toString();
 }
 
-export function buildDingtalkFeedbackMessage(item, { env = process.env, isTest = false } = {}) {
+export function resolvePublicBaseUrl(env = process.env, explicit = "") {
+  const raw = String(explicit || env?.ROLLIERANK_PUBLIC_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        return parsed.origin + parsed.pathname.replace(/\/+$/, "");
+      }
+    } catch {
+      // 回退到默认域名
+    }
+  }
+  return env?.ROLLIERANK_ENVIRONMENT === "test"
+    ? "https://rollie-rank-test.swimmingliu.cn"
+    : "https://rollie-rank.swimmingliu.cn";
+}
+
+export function signFeedbackMedia(secret, feedbackId, index) {
+  return createHmac("sha256", String(secret || ""))
+    .update(`fb-media:${feedbackId}:${index}`)
+    .digest("hex")
+    .slice(0, 32);
+}
+
+export function resolveFeedbackImageUrls(item, { env = process.env, publicBaseUrl = "", mediaSecret = "" } = {}) {
+  const images = Array.isArray(item?.images) ? item.images : [];
+  if (!images.length) return [];
+  const baseUrl = resolvePublicBaseUrl(env, publicBaseUrl);
+  const urls = [];
+  for (let i = 0; i < images.length; i += 1) {
+    const img = images[i];
+    if (typeof img?.url === "string" && /^https?:\/\//i.test(img.url.trim())) {
+      urls.push({ url: img.url.trim(), alt: img.alt || `反馈截图 ${i + 1}` });
+    } else if (typeof img?.dataUri === "string" && img.dataUri.startsWith("data:image/") && item?.id && mediaSecret && baseUrl) {
+      const sig = signFeedbackMedia(mediaSecret, item.id, i);
+      urls.push({
+        url: `${baseUrl}/api/feedback/media/${encodeURIComponent(item.id)}/${i}?sig=${sig}`,
+        alt: img.alt || `反馈截图 ${i + 1}`,
+      });
+    }
+  }
+  return urls;
+}
+
+export function buildDingtalkFeedbackMessage(item, { env = process.env, isTest = false, publicBaseUrl = "", mediaSecret = "", imageUrls } = {}) {
   const envTag = env?.ROLLIERANK_ENVIRONMENT === "test" ? "测试站" : "正式站";
   const categoryLabel = FEEDBACK_CATEGORIES[item.category] || "用户反馈";
   const title = isTest
     ? `【卷卷小榜·${envTag}】钉钉反馈提醒测试`
     : `【卷卷小榜·${envTag}】新${categoryLabel}`;
   const safeMd = (text) => String(text ?? "").replace(/\r\n?/g, "\n").trim();
+  const pics = Array.isArray(imageUrls)
+    ? imageUrls
+    : resolveFeedbackImageUrls(item, { env, publicBaseUrl, mediaSecret });
   const lines = [
     `### ${title}`,
     `> **类型**：${categoryLabel}`,
@@ -197,6 +244,11 @@ export function buildDingtalkFeedbackMessage(item, { env = process.env, isTest =
     "",
     safeMd(item.content || "用户提交了新反馈"),
   ];
+  for (let i = 0; i < pics.length; i += 1) {
+    const pic = pics[i];
+    const alt = safeMd(pic.alt || `反馈截图 ${i + 1}`).replace(/[\[\]()]/g, "");
+    lines.push("", `![${alt}](${pic.url})`);
+  }
   return {
     msgtype: "markdown",
     markdown: {
@@ -480,12 +532,31 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
   fetchImpl = globalThis.fetch,
   exchangeOpenId,
   oss,
+  publicBaseUrl = "",
   now = () => Date.now(),
 } = {}) {
   const appId = env.ROLLIERANK_WECHAT_APP_ID?.trim() || "";
   const secret = env.ROLLIERANK_WECHAT_APP_SECRET?.trim() || "";
   const wechatReady = Boolean(appId && secret);
   const imageStorage = oss ?? createQiniuStorage({ config: readQiniuConfig(env), fetchImpl });
+  function readMediaSecret(store) {
+    return (
+      env.ROLLIERANK_FEEDBACK_MEDIA_SECRET?.trim() ||
+      env.ROLLIERANK_WECHAT_APP_SECRET?.trim() ||
+      env.ROLLIERANK_REVIEW_TOKEN?.trim() ||
+      store?.features?.feedback?.notify?.mediaSecret ||
+      ""
+    );
+  }
+  async function ensureMediaSecret(store) {
+    const existing = readMediaSecret(store);
+    if (existing) return existing;
+    return await mutateCatalog((currentStore) => {
+      const data = writableFeedbackData(currentStore, env);
+      data.notify.mediaSecret ||= randomBytes(32).toString("hex");
+      return data.notify.mediaSecret;
+    });
+  }
   async function purgeOssKeys(keys) {
     if (!keys.length || typeof imageStorage.deleteObject !== "function") return;
     await Promise.allSettled(keys.map((key) => imageStorage.deleteObject(key)));
@@ -650,9 +721,9 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     });
   }
 
-  async function sendOneDingtalkMessage({ webhook, secret, feedbackItem, isTest = false }) {
+  async function sendOneDingtalkMessage({ webhook, secret, feedbackItem, isTest = false, mediaSecret = "" }) {
     const signedUrl = signDingtalkWebhookUrl(webhook, secret, now());
-    const payload = buildDingtalkFeedbackMessage(feedbackItem, { env, isTest });
+    const payload = buildDingtalkFeedbackMessage(feedbackItem, { env, isTest, publicBaseUrl, mediaSecret });
     const response = await fetchImpl(signedUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -703,12 +774,15 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     const results = [];
     if (canDingtalk) {
       const sentAt = now();
+      const needsMediaSign = (feedbackItem?.images || []).some((img) => !img?.url && img?.dataUri);
+      const mediaSecret = needsMediaSign ? await ensureMediaSecret(store) : readMediaSecret(store);
       try {
         const res = await sendOneDingtalkMessage({
           webhook: notify.dingtalkWebhook,
           secret: notify.dingtalkSecret,
           feedbackItem,
           isTest,
+          mediaSecret,
         });
         const errcode = Number(res?.errcode ?? -1);
         const ok = errcode === 0;
@@ -1203,7 +1277,50 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     });
   }
 
-  async function handle({ request, pathname, method, query, input, send }) {
+  async function handle({ request, response, pathname, method, query, input, send }) {
+    // 0. 签名反馈截图读取（供钉钉卡片展示未上传 OSS 的反馈附图）
+    if (method === "GET" && pathname.startsWith("/api/feedback/media/")) {
+      const rest = pathname.slice("/api/feedback/media/".length);
+      const parts = rest.split("/");
+      if (parts.length !== 2 || !GUEST_ID_RE.test(parts[0]) || !/^[0-9]$/.test(parts[1])) {
+        throw fault(404, "图片不存在。");
+      }
+      const feedbackId = parts[0];
+      const index = Number(parts[1]);
+      const sig = String(query?.get("sig") || "").trim();
+      const store = readCatalog();
+      const mediaSecret = readMediaSecret(store);
+      if (!mediaSecret || !/^[a-f0-9]{32}$/.test(sig)) {
+        throw fault(403, "图片访问凭证无效。");
+      }
+      const expected = signFeedbackMedia(mediaSecret, feedbackId, index);
+      if (!timingSafeEqual(Buffer.from(sig, "utf8"), Buffer.from(expected, "utf8"))) {
+        throw fault(403, "图片访问凭证无效。");
+      }
+      const data = readFeedbackData(store, env);
+      const item = data.items.find((entry) => entry.id === feedbackId);
+      const img = item?.images?.[index];
+      if (!img) throw fault(404, "图片不存在。");
+      if (typeof img.url === "string" && /^https?:\/\//i.test(img.url)) {
+        response.writeHead(302, { Location: img.url, "Cache-Control": "public, max-age=3600" });
+        response.end();
+        return true;
+      }
+      const match = typeof img.dataUri === "string"
+        ? /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(img.dataUri)
+        : null;
+      if (!match) throw fault(404, "图片数据不存在。");
+      const bytes = Buffer.from(match[2], "base64");
+      response.writeHead(200, {
+        "Content-Type": match[1],
+        "Content-Length": bytes.length,
+        "Cache-Control": "public, max-age=604800, immutable",
+        "X-Content-Type-Options": "nosniff",
+      });
+      response.end(bytes);
+      return true;
+    }
+
     // 1. 用户提交反馈
     if (method === "POST" && pathname === "/api/feedback") {
       const guestId = validateGuestId(input.guestId);
