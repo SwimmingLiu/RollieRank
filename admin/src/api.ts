@@ -292,6 +292,11 @@ export interface FeedbackNotifyView {
   effectiveReplyTemplateId?: string;
   replyNotifyReady?: boolean;
   replyPage?: string;
+  dingtalkEnabled?: boolean;
+  dingtalkConfigured?: boolean;
+  dingtalkWebhookMask?: string;
+  dingtalkSecretConfigured?: boolean;
+  dingtalkReady?: boolean;
   subscriberCount: number;
   totalQuota: number;
   subscribers: FeedbackNotifySubscriber[];

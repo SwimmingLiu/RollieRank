@@ -1414,6 +1414,7 @@ export function createAdminConsoleService({
       if (method !== "POST") { send(405, { error: "仅支持 POST。" }); return true; }
       const result = await feedbackSvc.sendTestNotification({
         subscriberId: typeof input.subscriberId === "string" ? input.subscriberId : "",
+        channel: typeof input.channel === "string" ? input.channel : "all",
       });
       send(200, { ok: result.sent > 0, ...result, notify: feedbackSvc.buildNotifyView(await readCatalog()) });
       return true;

@@ -77,6 +77,9 @@ export function FeedbackView({
   const [remarkKey, setRemarkKey] = useState("");
   const [replyNotifyEnabled, setReplyNotifyEnabled] = useState(true);
   const [replyTemplateId, setReplyTemplateId] = useState("");
+  const [dingtalkEnabled, setDingtalkEnabled] = useState(true);
+  const [dingtalkWebhook, setDingtalkWebhook] = useState("");
+  const [dingtalkSecret, setDingtalkSecret] = useState("");
 
   const [deleteTarget, setDeleteTarget] = useState<AdminUserFeedback | null>(null);
   const [removeSubId, setRemoveSubId] = useState<string>("");
@@ -102,6 +105,9 @@ export function FeedbackView({
       setRemarkKey(notify.fieldMap?.remarkKey ?? "");
       setReplyNotifyEnabled(notify.replyNotifyEnabled !== false);
       setReplyTemplateId(notify.replyTemplateId || "");
+      setDingtalkEnabled(notify.dingtalkEnabled !== false);
+      setDingtalkWebhook("");
+      setDingtalkSecret("");
     }
     setNotifyOpen(true);
   }
@@ -158,8 +164,13 @@ export function FeedbackView({
         },
         replyNotifyEnabled,
         replyTemplateId: replyTemplateId.trim(),
+        dingtalkEnabled,
+        ...(dingtalkWebhook.trim() ? { dingtalkWebhook: dingtalkWebhook.trim() } : {}),
+        ...(dingtalkSecret.trim() ? { dingtalkSecret: dingtalkSecret.trim() } : {}),
       });
-      showToast("微信提醒配置已保存");
+      setDingtalkWebhook("");
+      setDingtalkSecret("");
+      showToast("提醒配置已保存");
       await onRefresh();
     } catch (err) {
       showToast((err as Error).message);
@@ -168,13 +179,13 @@ export function FeedbackView({
     }
   }
 
-  async function handleTestNotify(subscriberId = "") {
+  async function handleTestNotify(subscriberId = "", channel = "all") {
     if (testingNotify) return;
     setTestingNotify(true);
     try {
       const res = await consoleApi<{ ok: boolean; sent: number; failed: number; skippedReason?: string; lastError?: string }>(
         "feedback/notify-test",
-        { subscriberId },
+        { subscriberId, channel },
       );
       if (res.sent > 0) {
         showToast(`测试提醒已发送（成功 ${res.sent} 条）`);
@@ -204,7 +215,7 @@ export function FeedbackView({
   if (!data) return null;
 
   const { summary, notify, items } = data;
-  const notifyReady = notify.enabled && notify.wechatReady && notify.templateConfigured && notify.totalQuota > 0;
+  const notifyReady = Boolean(notify.dingtalkReady || (notify.enabled && notify.wechatReady && notify.templateConfigured && notify.totalQuota > 0));
 
   return (
     <>
@@ -248,9 +259,11 @@ export function FeedbackView({
               <span>
                 {!notify.enabled
                   ? "提醒已关闭"
-                  : !notify.templateConfigured
-                    ? "配置微信提醒"
-                    : `微信提醒 · 剩余 ${notify.totalQuota} 次`}
+                  : notify.dingtalkReady
+                    ? "钉钉提醒已开启"
+                    : !notify.templateConfigured
+                      ? "配置提醒"
+                      : `微信提醒 · 剩余 ${notify.totalQuota} 次`}
               </span>
             </Button>
           </div>
@@ -513,8 +526,55 @@ export function FeedbackView({
             <ToggleSwitch
               checked={notifyEnabled}
               onCheckedChange={setNotifyEnabled}
-              label="开启微信提醒"
+              label="开启反馈推送提醒（总开关）"
             />
+
+            <div className="space-y-3 rounded-xl border border-[#e7dfd2] bg-[#fcfaf6] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <ToggleSwitch
+                  checked={dingtalkEnabled}
+                  onCheckedChange={setDingtalkEnabled}
+                  label="钉钉群机器人提醒（不限次数，推荐）"
+                />
+                {notify.dingtalkConfigured ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={testingNotify}
+                    onClick={() => void handleTestNotify("", "dingtalk")}
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{testingNotify ? "发送中…" : "测试钉钉"}</span>
+                  </Button>
+                ) : null}
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="notify-dingtalk-webhook" className="block text-[13px] font-medium text-[#44403c]">
+                  钉钉 Webhook 地址{notify.dingtalkConfigured ? `（当前已配置：${notify.dingtalkWebhookMask}）` : ""}
+                </label>
+                <input
+                  id="notify-dingtalk-webhook"
+                  value={dingtalkWebhook}
+                  onChange={(e) => setDingtalkWebhook(e.target.value)}
+                  placeholder={notify.dingtalkConfigured ? "留空保持当前 Webhook 不变" : "https://oapi.dingtalk.com/robot/send?access_token=..."}
+                  className={INPUT_CLASS}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="notify-dingtalk-secret" className="block text-[13px] font-medium text-[#44403c]">
+                  加签密钥（可选，SEC 开头；若机器人用关键词请填「卷卷小榜」）
+                </label>
+                <input
+                  id="notify-dingtalk-secret"
+                  type="password"
+                  value={dingtalkSecret}
+                  onChange={(e) => setDingtalkSecret(e.target.value)}
+                  placeholder={notify.dingtalkSecretConfigured ? "已配置加签密钥（留空保持不变）" : "SEC...（未开启加签可留空）"}
+                  className={INPUT_CLASS}
+                />
+              </div>
+            </div>
 
             <div className="space-y-1.5">
               <label htmlFor="notify-template-id" className="block text-[14px] font-medium text-[#44403c]">

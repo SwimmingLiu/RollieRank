@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { defaultNickname, wechatProfilesByGuest } from "./wechat-profile.mjs";
 import { createQiniuStorage, readQiniuConfig } from "./qiniu-oss.mjs";
 import { linkedGuestIds, resolveRequestAccount } from "./account-identity.mjs";
@@ -133,6 +133,79 @@ function maskOpenId(openid) {
   return `${value.slice(0, 5)}…${value.slice(-4)}`;
 }
 
+export function validateDingtalkWebhook(raw) {
+  if (raw == null || raw === "") return "";
+  if (typeof raw !== "string") throw fault(400, "钉钉 Webhook 地址格式无效。");
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.length > 512 || INVALID_CONTROLS_RE.test(trimmed)) {
+    throw fault(400, "钉钉 Webhook 地址过长或包含非法字符。");
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw fault(400, "请填写完整的钉钉机器人 Webhook 地址。");
+  }
+  if (parsed.protocol !== "https:" || parsed.hostname !== "oapi.dingtalk.com" || parsed.pathname !== "/robot/send" || parsed.username || parsed.password) {
+    throw fault(400, "仅支持钉钉官方机器人地址（https://oapi.dingtalk.com/robot/send?access_token=...）。");
+  }
+  const token = (parsed.searchParams.get("access_token") || "").trim();
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
+    throw fault(400, "钉钉 Webhook 缺少有效的 access_token。");
+  }
+  return `https://oapi.dingtalk.com/robot/send?access_token=${encodeURIComponent(token)}`;
+}
+
+function maskDingtalkWebhook(webhook) {
+  if (!webhook) return "";
+  try {
+    const parsed = new URL(webhook);
+    const token = parsed.searchParams.get("access_token") || "";
+    const masked = token.length > 10 ? `${token.slice(0, 6)}…${token.slice(-4)}` : "***";
+    return `https://oapi.dingtalk.com/robot/send?access_token=${masked}`;
+  } catch {
+    return "";
+  }
+}
+
+export function signDingtalkWebhookUrl(webhook, secret, timestamp = Date.now()) {
+  const url = new URL(webhook);
+  if (secret) {
+    const ts = String(timestamp);
+    const sign = createHmac("sha256", secret).update(`${ts}\n${secret}`).digest("base64");
+    url.searchParams.set("timestamp", ts);
+    url.searchParams.set("sign", sign);
+  }
+  return url.toString();
+}
+
+export function buildDingtalkFeedbackMessage(item, { env = process.env, isTest = false } = {}) {
+  const envTag = env?.ROLLIERANK_ENVIRONMENT === "test" ? "测试站" : "正式站";
+  const categoryLabel = FEEDBACK_CATEGORIES[item.category] || "用户反馈";
+  const title = isTest
+    ? `【卷卷小榜·${envTag}】钉钉反馈提醒测试`
+    : `【卷卷小榜·${envTag}】新${categoryLabel}`;
+  const safeMd = (text) => String(text ?? "").replace(/\r\n?/g, "\n").trim();
+  const lines = [
+    `### ${title}`,
+    `> **类型**：${categoryLabel}`,
+    `> **提交人**：${safeMd(item.nickname || "卷友")}`,
+    ...(item.contact ? [`> **联系方式**：${safeMd(item.contact)}`] : []),
+    `> **时间**：${formatShanghaiTime(item.createdAt || Date.now())}`,
+    ...(item.images?.length ? [`> **附图**：${item.images.length} 张`] : []),
+    "",
+    safeMd(item.content || "用户提交了新反馈"),
+  ];
+  return {
+    msgtype: "markdown",
+    markdown: {
+      title,
+      text: lines.join("\n"),
+    },
+  };
+}
+
 function defaultNotifyConfig(env = process.env) {
   const defaultState = MINIPROGRAM_STATES.has(env.ROLLIERANK_WECHAT_SUBSCRIBE_STATE?.trim())
     ? env.ROLLIERANK_WECHAT_SUBSCRIBE_STATE.trim()
@@ -149,6 +222,9 @@ function defaultNotifyConfig(env = process.env) {
     replyTemplateId: env.ROLLIERANK_WECHAT_FEEDBACK_REPLY_TEMPLATE_ID?.trim() || "",
     replyPage: "pages/feedback/feedback?tab=mine",
     replyFieldMap: null,
+    dingtalkEnabled: true,
+    dingtalkWebhook: env.ROLLIERANK_DINGTALK_WEBHOOK?.trim() || "",
+    dingtalkSecret: env.ROLLIERANK_DINGTALK_SECRET?.trim() || "",
     subscribers: [],
     logs: [],
   };
@@ -196,6 +272,13 @@ function readFeedbackData(store, env = process.env) {
         ? rawNotify.replyPage.trim()
         : defaults.replyPage,
       replyFieldMap,
+      dingtalkEnabled: rawNotify.dingtalkEnabled !== false,
+      dingtalkWebhook: (typeof rawNotify.dingtalkWebhook === "string" && rawNotify.dingtalkWebhook.trim())
+        ? rawNotify.dingtalkWebhook.trim()
+        : defaults.dingtalkWebhook,
+      dingtalkSecret: (typeof rawNotify.dingtalkSecret === "string" && rawNotify.dingtalkSecret.trim())
+        ? rawNotify.dingtalkSecret.trim()
+        : defaults.dingtalkSecret,
       subscribers: Array.isArray(rawNotify.subscribers) ? rawNotify.subscribers : [],
       logs: Array.isArray(rawNotify.logs) ? rawNotify.logs : [],
     },
@@ -239,6 +322,9 @@ function writableFeedbackData(store, env = process.env) {
   if (data.notify.replyNotifyEnabled === undefined) data.notify.replyNotifyEnabled = defaults.replyNotifyEnabled;
   if (data.notify.replyTemplateId === undefined) data.notify.replyTemplateId = "";
   if (data.notify.replyPage === undefined) data.notify.replyPage = defaults.replyPage;
+  if (data.notify.dingtalkEnabled === undefined) data.notify.dingtalkEnabled = defaults.dingtalkEnabled;
+  if (data.notify.dingtalkWebhook === undefined) data.notify.dingtalkWebhook = "";
+  if (data.notify.dingtalkSecret === undefined) data.notify.dingtalkSecret = "";
   data.notify.subscribers ??= [];
   data.notify.logs ??= [];
   return data;
@@ -525,6 +611,11 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
       replyNotifyReady: replyCfg.enabled,
       replyPage: notify.replyPage,
       replyFieldMap: notify.replyFieldMap,
+      dingtalkEnabled: notify.dingtalkEnabled,
+      dingtalkConfigured: Boolean(notify.dingtalkWebhook),
+      dingtalkWebhookMask: maskDingtalkWebhook(notify.dingtalkWebhook),
+      dingtalkSecretConfigured: Boolean(notify.dingtalkSecret),
+      dingtalkReady: Boolean(notify.enabled && notify.dingtalkEnabled && notify.dingtalkWebhook),
       subscriberCount: notify.subscribers.length,
       totalQuota,
       subscribers: notify.subscribers.map((s) => ({
@@ -559,69 +650,127 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     });
   }
 
-  async function dispatchNotifications({ feedbackItem, isTest = false, targetSubscriberId = "" }) {
+  async function sendOneDingtalkMessage({ webhook, secret, feedbackItem, isTest = false }) {
+    const signedUrl = signDingtalkWebhookUrl(webhook, secret, now());
+    const payload = buildDingtalkFeedbackMessage(feedbackItem, { env, isTest });
+    const response = await fetchImpl(signedUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json();
+  }
+
+  async function dispatchNotifications({ feedbackItem, isTest = false, targetSubscriberId = "", channel = "all" }) {
     const store = readCatalog();
     const { notify } = readFeedbackData(store, env);
-    let skippedReason = "";
     if (!isTest && !notify.enabled) {
-      skippedReason = "提醒已关闭";
-    } else if (!notify.templateId) {
-      skippedReason = "未配置微信订阅消息模板 ID";
-    } else if (!wechatReady) {
-      skippedReason = "未配置小程序 AppID / AppSecret";
+      const skippedReason = "提醒已关闭";
+      await recordSkipSummary(feedbackItem, skippedReason);
+      return { attempted: 0, sent: 0, failed: 0, skippedReason };
     }
-    if (skippedReason) {
+
+    const wantDingtalk = !targetSubscriberId && (channel === "all" || channel === "dingtalk");
+    const wantWechat = channel === "all" || channel === "wechat";
+    const canDingtalk = Boolean(wantDingtalk && (isTest || notify.dingtalkEnabled) && notify.dingtalkWebhook);
+    const candidates = wantWechat && notify.templateId && wechatReady
+      ? notify.subscribers.filter((sub) => {
+          if (!sub?.openid) return false;
+          if (targetSubscriberId) return sub.id === targetSubscriberId;
+          return (Number(sub.quota) || 0) > 0;
+        })
+      : [];
+
+    if (!canDingtalk && !candidates.length) {
+      let skippedReason = "当前未配置钉钉机器人且无可用微信订阅管理员";
+      if (channel === "dingtalk") {
+        skippedReason = "未配置钉钉机器人 Webhook 地址";
+      } else if (targetSubscriberId) {
+        skippedReason = "找不到目标订阅管理员";
+      } else if (!notify.templateId && !notify.dingtalkWebhook) {
+        skippedReason = "未配置钉钉 Webhook 或微信订阅消息模板 ID";
+      } else if (!wechatReady && !notify.dingtalkWebhook) {
+        skippedReason = "未配置小程序 AppID / AppSecret";
+      } else if (!notify.dingtalkWebhook) {
+        skippedReason = "当前没有可用订阅次数的管理员";
+      }
       if (!isTest) await recordSkipSummary(feedbackItem, skippedReason);
       return { attempted: 0, sent: 0, failed: 0, skippedReason };
     }
-    const candidates = notify.subscribers.filter((sub) => {
-      if (!sub?.openid) return false;
-      if (targetSubscriberId) return sub.id === targetSubscriberId;
-      return (Number(sub.quota) || 0) > 0;
-    });
-    if (!candidates.length) {
-      skippedReason = targetSubscriberId ? "找不到目标订阅管理员" : "当前没有可用订阅次数的管理员";
-      if (!isTest) await recordSkipSummary(feedbackItem, skippedReason);
-      return {
-        attempted: 0,
-        sent: 0,
-        failed: 0,
-        skippedReason,
-      };
-    }
-
-    const page = notify.page || "pages/admin/admin";
-    const payloadData = buildSubscribeMessageData(notify.fieldMap, feedbackItem);
 
     const results = [];
-    for (const sub of candidates) {
+    if (canDingtalk) {
       const sentAt = now();
       try {
-        const res = await sendOneSubscribeMessage({
-          openid: sub.openid,
-          templateId: notify.templateId,
-          page,
-          miniprogramState: notify.miniprogramState,
-          data: payloadData,
+        const res = await sendOneDingtalkMessage({
+          webhook: notify.dingtalkWebhook,
+          secret: notify.dingtalkSecret,
+          feedbackItem,
+          isTest,
         });
         const errcode = Number(res?.errcode ?? -1);
         const ok = errcode === 0;
-        let errmsg = ok ? "ok" : String(res?.errmsg || `微信返回错误(${errcode})`);
-        if (errcode === 43101) {
-          errmsg = "订阅次数已用完或管理员拒绝接收，请在小程序后台重新订阅";
-        } else if (errcode === 47003) {
-          errmsg = "模板字段格式不匹配，请检查后台模板字段映射";
+        let errmsg = ok ? "ok" : String(res?.errmsg || `钉钉返回错误(${errcode})`);
+        if (errcode === 310000) {
+          errmsg = "钉钉安全校验未通过，请核对加签密钥（SEC…）或关键词包含「卷卷小榜」";
         }
-        results.push({ subscriberId: sub.id, subscriberLabel: sub.label || maskOpenId(sub.openid), ok, errcode, errmsg, sentAt });
-      } catch (error) {
         results.push({
-          subscriberId: sub.id,
-          subscriberLabel: sub.label || maskOpenId(sub.openid),
-          ok: false,
-          errcode: -1,
-          errmsg: error?.message || "微信推送请求失败",
+          channel: "dingtalk",
+          subscriberId: "dingtalk-bot",
+          subscriberLabel: "钉钉群机器人",
+          ok,
+          errcode,
+          errmsg,
           sentAt,
         });
+      } catch (error) {
+        results.push({
+          channel: "dingtalk",
+          subscriberId: "dingtalk-bot",
+          subscriberLabel: "钉钉群机器人",
+          ok: false,
+          errcode: -1,
+          errmsg: error?.message || "钉钉推送请求失败",
+          sentAt,
+        });
+      }
+    }
+
+    if (candidates.length) {
+      const page = notify.page || "pages/admin/admin";
+      const payloadData = buildSubscribeMessageData(notify.fieldMap, feedbackItem);
+      for (const sub of candidates) {
+        const sentAt = now();
+        try {
+          const res = await sendOneSubscribeMessage({
+            openid: sub.openid,
+            templateId: notify.templateId,
+            page,
+            miniprogramState: notify.miniprogramState,
+            data: payloadData,
+          });
+          const errcode = Number(res?.errcode ?? -1);
+          const ok = errcode === 0;
+          let errmsg = ok ? "ok" : String(res?.errmsg || `微信返回错误(${errcode})`);
+          if (errcode === 43101) {
+            errmsg = "订阅次数已用完或管理员拒绝接收，请在小程序后台重新订阅";
+          } else if (errcode === 47003) {
+            errmsg = "模板字段格式不匹配，请检查后台模板字段映射";
+          }
+          results.push({ channel: "wechat", subscriberId: sub.id, subscriberLabel: sub.label || maskOpenId(sub.openid), ok, errcode, errmsg, sentAt });
+        } catch (error) {
+          results.push({
+            channel: "wechat",
+            subscriberId: sub.id,
+            subscriberLabel: sub.label || maskOpenId(sub.openid),
+            ok: false,
+            errcode: -1,
+            errmsg: error?.message || "微信推送请求失败",
+            sentAt,
+          });
+        }
       }
     }
 
@@ -632,20 +781,23 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     await mutateCatalog((currentStore) => {
       const data = writableFeedbackData(currentStore, env);
       for (const res of results) {
-        const sub = data.notify.subscribers.find((item) => item.id === res.subscriberId);
-        if (sub) {
-          if (res.ok) {
-            sub.quota = Math.max(0, (Number(sub.quota) || 0) - 1);
-            sub.totalSent = (Number(sub.totalSent) || 0) + 1;
-            sub.lastNotifiedAt = res.sentAt;
-            sub.lastError = "";
-          } else {
-            if (res.errcode === 43101) sub.quota = 0;
-            sub.lastError = res.errmsg;
+        if (res.channel === "wechat") {
+          const sub = data.notify.subscribers.find((item) => item.id === res.subscriberId);
+          if (sub) {
+            if (res.ok) {
+              sub.quota = Math.max(0, (Number(sub.quota) || 0) - 1);
+              sub.totalSent = (Number(sub.totalSent) || 0) + 1;
+              sub.lastNotifiedAt = res.sentAt;
+              sub.lastError = "";
+            } else {
+              if (res.errcode === 43101) sub.quota = 0;
+              sub.lastError = res.errmsg;
+            }
           }
         }
         data.notify.logs.unshift({
           id: randomUUID(),
+          channel: res.channel,
           feedbackId: isTest ? "test" : (feedbackItem?.id || ""),
           subscriberId: res.subscriberId,
           subscriberLabel: res.subscriberLabel,
@@ -924,6 +1076,20 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
       }
     }
 
+    const dingtalkEnabled = input.dingtalkEnabled !== undefined ? Boolean(input.dingtalkEnabled) : undefined;
+    let dingtalkWebhook;
+    if (input.dingtalkWebhook !== undefined) {
+      dingtalkWebhook = validateDingtalkWebhook(input.dingtalkWebhook);
+    }
+    let dingtalkSecret;
+    if (input.clearDingtalkSecret === true) {
+      dingtalkSecret = "";
+    } else if (typeof input.dingtalkSecret === "string" && input.dingtalkSecret.trim()) {
+      const s = input.dingtalkSecret.trim();
+      if (s.length > 256 || INVALID_CONTROLS_RE.test(s)) throw fault(400, "钉钉加签密钥格式无效。");
+      dingtalkSecret = s;
+    }
+
     return await mutateCatalog((store) => {
       const data = writableFeedbackData(store, env);
       if (enabled !== undefined) data.notify.enabled = enabled;
@@ -935,6 +1101,9 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
       if (replyTemplateId !== undefined) data.notify.replyTemplateId = replyTemplateId;
       if (replyPage !== undefined) data.notify.replyPage = replyPage;
       if (replyFieldMap !== undefined) data.notify.replyFieldMap = replyFieldMap;
+      if (dingtalkEnabled !== undefined) data.notify.dingtalkEnabled = dingtalkEnabled;
+      if (dingtalkWebhook !== undefined) data.notify.dingtalkWebhook = dingtalkWebhook;
+      if (dingtalkSecret !== undefined) data.notify.dingtalkSecret = dingtalkSecret;
       store.audit ??= [];
       store.audit.unshift({
         id: randomUUID(),
@@ -1018,7 +1187,7 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
     });
   }
 
-  async function sendTestNotification({ subscriberId = "" } = {}) {
+  async function sendTestNotification({ subscriberId = "", channel = "all" } = {}) {
     const testItem = {
       id: "test",
       category: "suggestion",
@@ -1030,6 +1199,7 @@ export function createFeedbackService({ readCatalog, mutateCatalog, billing }, {
       feedbackItem: testItem,
       isTest: true,
       targetSubscriberId: subscriberId,
+      channel: ["all", "dingtalk", "wechat"].includes(channel) ? channel : "all",
     });
   }
 

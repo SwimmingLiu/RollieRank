@@ -10,7 +10,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { chromium } from "playwright";
 import { createApi } from "../server/api.mjs";
-import { buildSubscribeMessageData, buildReplySubscribeMessageData, formatSubscribeFieldValue } from "../server/feedback.mjs";
+import {
+  buildSubscribeMessageData,
+  buildReplySubscribeMessageData,
+  buildDingtalkFeedbackMessage,
+  signDingtalkWebhookUrl,
+  validateDingtalkWebhook,
+  formatSubscribeFieldValue,
+} from "../server/feedback.mjs";
 import { firstReleaseCounts } from "../deploy/check-first-release.mjs";
 import { pngUri } from "./discussions-fixtures.mjs";
 
@@ -691,6 +698,83 @@ test("Bidirectional WeChat subscribe notifications support remarkKey (thing8) an
       { Cookie: cookie },
     );
     assert.equal(wechatCalls.filter((c) => c.path === "/cgi-bin/message/subscribe/send").length, 2);
+  } finally {
+    await srv.close();
+  }
+});
+
+test("DingTalk custom robot webhook validates host (SSRF guard), signs HMAC-SHA256, masks secrets and pushes unlimited alerts", async () => {
+  assert.throws(() => validateDingtalkWebhook("http://127.0.0.1/robot/send?access_token=abcdefghijklmnop"), (e) => e.statusCode === 400);
+  assert.throws(() => validateDingtalkWebhook("https://evil.example.com/robot/send?access_token=abcdefghijklmnop"), (e) => e.statusCode === 400);
+  assert.throws(() => validateDingtalkWebhook("https://oapi.dingtalk.com/robot/send?access_token=short"), (e) => e.statusCode === 400);
+  const cleanUrl = validateDingtalkWebhook("https://oapi.dingtalk.com/robot/send?access_token=abcdef1234567890abcd&timestamp=1&sign=old");
+  assert.equal(cleanUrl, "https://oapi.dingtalk.com/robot/send?access_token=abcdef1234567890abcd");
+
+  const signed = new URL(signDingtalkWebhookUrl(cleanUrl, "SECtestsecret123", 1700000000000));
+  assert.equal(signed.searchParams.get("timestamp"), "1700000000000");
+  assert.ok(signed.searchParams.get("sign")?.length > 20);
+
+  const md = buildDingtalkFeedbackMessage(
+    { category: "bug", nickname: "卷友甲", contact: "wx123", content: "测试钉钉提醒", createdAt: Date.UTC(2026, 10, 29, 7, 0) },
+    { env: { ROLLIERANK_ENVIRONMENT: "test" } },
+  );
+  assert.equal(md.msgtype, "markdown");
+  assert.match(md.markdown.title, /卷卷小榜/);
+  assert.match(md.markdown.text, /测试钉钉提醒/);
+
+  const dingtalkCalls = [];
+  const mockFetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    dingtalkCalls.push({ url: u, body: init.body ? JSON.parse(init.body) : null });
+    if (u.hostname === "oapi.dingtalk.com") {
+      return new Response(JSON.stringify({ errcode: 0, errmsg: "ok" }), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+
+  const srv = await startFeedbackServer({ feedbackOptions: { fetchImpl: mockFetch } });
+  try {
+    const setup = await srv.request("/admin/api/setup", {
+      username: "admin",
+      password: "Password123!",
+      confirmPassword: "Password123!",
+    });
+    const cookie = setup.headers.get("set-cookie").split(";")[0];
+
+    const save = await srv.request(
+      "/admin/api/feedback/notify-settings",
+      {
+        enabled: true,
+        dingtalkEnabled: true,
+        dingtalkWebhook: "https://oapi.dingtalk.com/robot/send?access_token=abcdef1234567890abcd",
+        dingtalkSecret: "SECmysecret999",
+      },
+      { Cookie: cookie },
+    );
+    assert.equal(save.status, 200);
+    assert.equal(save.data.notify.dingtalkReady, true);
+    assert.equal(save.data.notify.dingtalkSecretConfigured, true);
+    assert.equal(save.data.notify.dingtalkWebhook, undefined, "must never leak full webhook token");
+    assert.equal(save.data.notify.dingtalkSecret, undefined, "must never leak signing secret");
+    assert.ok(save.data.notify.dingtalkWebhookMask.includes("abcdef…abcd"));
+
+    // Test DingTalk channel directly
+    const testRes = await srv.request("/admin/api/feedback/notify-test", { channel: "dingtalk" }, { Cookie: cookie });
+    assert.equal(testRes.status, 200);
+    assert.equal(testRes.data.sent, 1);
+
+    // Real feedback submission pushes to DingTalk even with zero WeChat subscribers
+    const fb = await srv.request("/api/feedback", {
+      guestId: "guest_dingtalk_001",
+      nickname: "钉钉测试用户",
+      category: "suggestion",
+      content: "省考岗位很好用",
+    });
+    assert.equal(fb.status, 200);
+    assert.equal(fb.data.notified.sent, 1);
+    assert.equal(dingtalkCalls.length, 2);
+    assert.ok(dingtalkCalls[1].url.searchParams.get("sign"));
+    assert.match(dingtalkCalls[1].body.markdown.text, /省考岗位很好用/);
   } finally {
     await srv.close();
   }
