@@ -25,7 +25,9 @@ function accountGuestMap(store) {
 export function accountIdForGuest(store, guestId) {
   if (!validIdentity(guestId)) return null;
   const map = accountGuestMap(store);
+  if (Object.hasOwn(map, guestId)) return guestId;
   for (const [accountId, entry] of Object.entries(map)) {
+    if (entry?.canonicalGuestId === guestId) return accountId;
     if (Array.isArray(entry?.guestIds) && entry.guestIds.includes(guestId)) {
       return accountId;
     }
@@ -38,6 +40,36 @@ export function accountIdForGuest(store, guestId) {
     }
   }
   return null;
+}
+
+export function canonicalGuestIdForAccount(store, accountId) {
+  if (!validIdentity(accountId)) return "";
+  const entry = accountGuestMap(store)[accountId];
+  if (validIdentity(entry?.canonicalGuestId)) return entry.canonicalGuestId;
+  if (Array.isArray(entry?.guestIds)) {
+    const first = entry.guestIds.find(validIdentity);
+    if (first) return first;
+  }
+  return accountId;
+}
+
+export function ensureCanonicalGuestId(store, accountId) {
+  if (!validIdentity(accountId)) return "";
+  const canonical = canonicalGuestIdForAccount(store, accountId);
+  store.features ??= {};
+  const map = (store.features.accountGuests ??= {});
+  const entry = map[accountId] ?? { guestIds: [], updatedAt: 0 };
+  const list = Array.isArray(entry.guestIds) ? entry.guestIds : [];
+  const nextList = list.includes(canonical) ? list : [...list, canonical];
+  if (entry.canonicalGuestId !== canonical || nextList.length !== list.length) {
+    map[accountId] = {
+      ...entry,
+      canonicalGuestId: canonical,
+      guestIds: nextList,
+      updatedAt: Date.now(),
+    };
+  }
+  return canonical;
 }
 
 export function hasLegacyGuestActivity(store, guestId) {
@@ -97,6 +129,8 @@ export function linkedGuestIds(store, { accountId = null, guestId = null } = {})
   const ids = new Set();
   if (validIdentity(guestId)) ids.add(guestId);
   if (!validIdentity(accountId)) return ids;
+  const canonical = canonicalGuestIdForAccount(store, accountId);
+  if (validIdentity(canonical)) ids.add(canonical);
   const entry = accountGuestMap(store)[accountId];
   if (Array.isArray(entry?.guestIds)) {
     for (const id of entry.guestIds) {

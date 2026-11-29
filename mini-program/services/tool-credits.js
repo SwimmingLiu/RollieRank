@@ -291,7 +291,7 @@ async function login({ bindLegacy = false, profileToken, attemptId, inviteClaim,
   const code = await wxLoginCode();
   const payload = {
     code,
-    visitorId: storage.guestId(),
+    visitorId: bindLegacy ? storage.guestId() : storage.deviceId(),
   };
   if (bindLegacy) {
     payload.bindLegacy = true;
@@ -309,6 +309,7 @@ async function login({ bindLegacy = false, profileToken, attemptId, inviteClaim,
   const result = await request("tool-credits/login", payload);
   storage.setToolCreditToken(result.token);
   storage.setToolCreditAccountId(result.accountId);
+  if (result.canonicalGuestId) storage.setGuestId(result.canonicalGuestId);
   if (result.uid) storage.setToolCreditUid(result.uid);
   if (claim && result.created) storage.setInviteClaim("");
   if (ref) storage.setPendingReferral("");
@@ -321,6 +322,7 @@ async function wallet(before = 0) {
   const data = await authedRequest(`tool-credits/wallet${query}`, undefined, 15000, true);
   if (token !== storage.toolCreditToken()) throw new Error("卷豆账号已切换，请重新读取。");
   if (data?.accountId) storage.setToolCreditAccountId(data.accountId);
+  if (data?.canonicalGuestId) storage.setGuestId(data.canonicalGuestId);
   if (data?.uid) storage.setToolCreditUid(data.uid);
   return {
     accountId: data.accountId,
@@ -351,6 +353,7 @@ async function logout() {
     // 即使服务端注销网络异常，仍清除本机登录态，避免用户卡在过期会话。
   } finally {
     storage.clearToolCreditSession();
+    storage.resetAccountLocalState();
   }
   return { ok: true };
 }
@@ -404,7 +407,7 @@ async function referralQrCode() {
 async function visitInvite({ code, scene, proof }) {
   const data = await request("tool-credits/invite/visit", {
     code,
-    visitorId: storage.guestId(),
+    visitorId: storage.deviceId(),
     scene,
     proof,
   });
