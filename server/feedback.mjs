@@ -230,30 +230,35 @@ export function buildDingtalkFeedbackMessage(item, { env = process.env, isTest =
   const title = isTest
     ? `【卷卷小榜·${envTag}】钉钉反馈提醒测试`
     : `【卷卷小榜·${envTag}】新${categoryLabel}`;
-  const safeMd = (text) => String(text ?? "").replace(/\r\n?/g, "\n").trim();
+  const safeInline = (text) => String(text ?? "").replace(/\r\n?|\n/g, " ").trim();
+  const safeBody = (text) => String(text ?? "").replace(/\r\n?/g, "\n").trim().replace(/\n/g, "  \n");
   const pics = Array.isArray(imageUrls)
     ? imageUrls
     : resolveFeedbackImageUrls(item, { env, publicBaseUrl, mediaSecret });
-  const lines = [
+  // 钉钉 Markdown 单个换行在引用块内会折叠成同一行，元数据改用无序列表保证逐行清晰展示。
+  const metaLines = [
+    `- **类型**：${categoryLabel}`,
+    `- **提交人**：${safeInline(item.nickname || "卷友")}`,
+    ...(item.contact ? [`- **联系方式**：${safeInline(item.contact)}`] : []),
+    `- **时间**：${formatShanghaiTime(item.createdAt || Date.now())}`,
+    ...(item.images?.length ? [`- **附图**：${item.images.length} 张`] : []),
+  ];
+  const sections = [
     `### ${title}`,
-    `> **类型**：${categoryLabel}`,
-    `> **提交人**：${safeMd(item.nickname || "卷友")}`,
-    ...(item.contact ? [`> **联系方式**：${safeMd(item.contact)}`] : []),
-    `> **时间**：${formatShanghaiTime(item.createdAt || Date.now())}`,
-    ...(item.images?.length ? [`> **附图**：${item.images.length} 张`] : []),
-    "",
-    safeMd(item.content || "用户提交了新反馈"),
+    metaLines.join("\n"),
+    "---",
+    `**反馈内容**  \n${safeBody(item.content || "用户提交了新反馈")}`,
   ];
   for (let i = 0; i < pics.length; i += 1) {
     const pic = pics[i];
-    const alt = safeMd(pic.alt || `反馈截图 ${i + 1}`).replace(/[\[\]()]/g, "");
-    lines.push("", `![${alt}](${pic.url})`);
+    const alt = safeInline(pic.alt || `反馈截图 ${i + 1}`).replace(/[\[\]()]/g, "");
+    sections.push(`![${alt}](${pic.url})`);
   }
   return {
     msgtype: "markdown",
     markdown: {
       title,
-      text: lines.join("\n"),
+      text: sections.join("\n\n"),
     },
   };
 }
